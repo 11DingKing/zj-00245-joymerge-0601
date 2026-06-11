@@ -1,8 +1,9 @@
 import React, { useState, useEffect } from "react";
-import { activitiesAPI, citiesAPI } from "../../api";
+import { activitiesAPI, citiesAPI, statsAPI } from "../../api";
 
 function Activities() {
   const [activities, setActivities] = useState([]);
+  const [activityStats, setActivityStats] = useState([]);
   const [cities, setCities] = useState([]);
   const [showModal, setShowModal] = useState(false);
   const [editingActivity, setEditingActivity] = useState(null);
@@ -19,6 +20,7 @@ function Activities() {
     participation_method: "",
     reward_description: "",
     checkpoints: [],
+    max_participants: 0,
   });
 
   useEffect(() => {
@@ -27,16 +29,20 @@ function Activities() {
 
   const loadData = async () => {
     try {
-      const [actRes, cityRes] = await Promise.all([
+      const [actRes, cityRes, statsRes] = await Promise.all([
         activitiesAPI.getAll(),
         citiesAPI.getAll(),
+        statsAPI.getByActivity(),
       ]);
       setActivities(actRes.data);
       setCities(cityRes.data);
+      setActivityStats(statsRes.data);
     } catch (err) {
       console.error("加载数据失败", err);
     }
   };
+
+  const getStatById = (id) => activityStats.find((s) => s.id === id) || {};
 
   const openCreateModal = () => {
     setEditingActivity(null);
@@ -54,6 +60,7 @@ function Activities() {
       participation_method: "",
       reward_description: "",
       checkpoints: [],
+      max_participants: 0,
     });
     setShowModal(true);
   };
@@ -75,6 +82,7 @@ function Activities() {
       participation_method: detail.participation_method,
       reward_description: detail.reward_description,
       checkpoints: detail.checkpoints || [],
+      max_participants: detail.max_participants || 0,
     });
     setShowModal(true);
   };
@@ -156,51 +164,115 @@ function Activities() {
               <th>城市</th>
               <th>状态</th>
               <th>奖励积分</th>
+              <th>名额 / 报名</th>
+              <th>候补 / 补位</th>
               <th>活动时间</th>
               <th>操作</th>
             </tr>
           </thead>
           <tbody>
-            {activities.map((activity) => (
-              <tr key={activity.id}>
-                <td>
-                  <div className="activity-cell">
-                    <img src={activity.cover_image} alt="" />
-                    <span>{activity.title}</span>
-                  </div>
-                </td>
-                <td>
-                  <span className={`badge badge-${activity.type}`}>
-                    {getTypeLabel(activity.type)}
-                  </span>
-                </td>
-                <td>{activity.city_name || "-"}</td>
-                <td>
-                  <span className={`badge badge-${activity.status}`}>
-                    {getStatusLabel(activity.status)}
-                  </span>
-                </td>
-                <td className="points">{activity.reward_points}</td>
-                <td className="text-sm text-muted">
-                  {activity.start_date} ~ {activity.end_date}
-                </td>
-                <td>
-                  <button
-                    className="btn btn-secondary btn-sm"
-                    onClick={() => openEditModal(activity)}
-                  >
-                    编辑
-                  </button>
-                  <button
-                    className="btn btn-danger btn-sm"
-                    style={{ marginLeft: "8px" }}
-                    onClick={() => handleDelete(activity.id)}
-                  >
-                    删除
-                  </button>
-                </td>
-              </tr>
-            ))}
+            {activities.map((activity) => {
+              const stat = getStatById(activity.id);
+              const max = stat.max_participants || activity.max_participants;
+              const enrolled = stat.participation_count || 0;
+              return (
+                <tr key={activity.id}>
+                  <td>
+                    <div className="activity-cell">
+                      <img src={activity.cover_image} alt="" />
+                      <span>{activity.title}</span>
+                    </div>
+                  </td>
+                  <td>
+                    <span className={`badge badge-${activity.type}`}>
+                      {getTypeLabel(activity.type)}
+                    </span>
+                  </td>
+                  <td>{activity.city_name || "-"}</td>
+                  <td>
+                    <span className={`badge badge-${activity.status}`}>
+                      {getStatusLabel(activity.status)}
+                    </span>
+                  </td>
+                  <td className="points">{activity.reward_points}</td>
+                  <td>
+                    <div className="cell-slot">
+                      <div className="slot-main">
+                        <span
+                          className={
+                            max > 0
+                              ? enrolled >= max
+                                ? "text-danger font-bold"
+                                : "text-success font-bold"
+                              : ""
+                          }
+                        >
+                          {enrolled}
+                        </span>
+                        <span className="text-muted">
+                          / {max > 0 ? max : "不限"}
+                        </span>
+                      </div>
+                      {max > 0 && (
+                        <div className="progress-bar-mini">
+                          <div
+                            className="progress-fill-mini"
+                            style={{
+                              width: `${Math.min(100, (enrolled / max) * 100)}%`,
+                              background:
+                                enrolled >= max ? "#ef4444" : "#3b82f6",
+                            }}
+                          />
+                        </div>
+                      )}
+                    </div>
+                  </td>
+                  <td>
+                    <div className="cell-waitlist">
+                      {stat.waitlist_count > 0 && (
+                        <span
+                          className="wait"
+                          style={{ color: "#f59e0b", fontWeight: 600 }}
+                        >
+                          🕐 候补 {stat.waitlist_count}
+                        </span>
+                      )}
+                      {stat.promoted_count > 0 && (
+                        <span
+                          className="wait-promoted"
+                          style={{ color: "#10b981", fontSize: "12px" }}
+                        >
+                          补位 {stat.promotion_log_count || stat.promoted_count}
+                        </span>
+                      )}
+                      {!stat.waitlist_count &&
+                        !stat.promoted_count &&
+                        !stat.promotion_log_count && (
+                          <span className="text-muted">-</span>
+                        )}
+                    </div>
+                  </td>
+                  <td className="text-sm text-muted">
+                    {activity.start_date} ~ {activity.end_date}
+                  </td>
+                  <td>
+                    <button
+                      className="btn btn-secondary btn-sm"
+                      onClick={() => openEditModal(activity)}
+                    >
+                      编辑
+                    </button>
+                    <button
+                      className="btn btn-danger btn-sm"
+                      style={{ marginLeft: "8px" }}
+                      onClick={() => handleDelete(activity.id)}
+                    >
+                      删除
+                    </button>
+                  </td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </div>
@@ -296,6 +368,25 @@ function Activities() {
                           reward_points: parseInt(e.target.value) || 0,
                         })
                       }
+                    />
+                  </div>
+                  <div className="form-group">
+                    <label>名额上限</label>
+                    <input
+                      type="number"
+                      className="form-control"
+                      min="0"
+                      value={formData.max_participants}
+                      onChange={(e) =>
+                        setFormData({
+                          ...formData,
+                          max_participants: Math.max(
+                            0,
+                            parseInt(e.target.value) || 0,
+                          ),
+                        })
+                      }
+                      placeholder="0表示不限名额"
                     />
                   </div>
                 </div>
@@ -482,6 +573,32 @@ function Activities() {
         .checkpoint-input-row .form-control {
           flex: 1;
         }
+        .cell-slot {
+          min-width: 120px;
+        }
+        .slot-main {
+          margin-bottom: 6px;
+        }
+        .progress-bar-mini {
+          width: 100%;
+          height: 6px;
+          background: #e5e7eb;
+          border-radius: 3px;
+          overflow: hidden;
+        }
+        .progress-fill-mini {
+          height: 100%;
+          border-radius: 3px;
+          transition: width 0.3s;
+        }
+        .cell-waitlist {
+          display: flex;
+          flex-direction: column;
+          gap: 4px;
+        }
+        .text-success { color: #10b981; }
+        .text-danger { color: #ef4444; }
+        .font-bold { font-weight: 700; }
       `}</style>
     </div>
   );

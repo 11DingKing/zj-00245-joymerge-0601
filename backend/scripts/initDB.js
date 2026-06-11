@@ -36,8 +36,35 @@ db.exec(`
     reward_points INTEGER DEFAULT 0,
     participation_method TEXT,
     reward_description TEXT,
+    max_participants INTEGER DEFAULT 0,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (city_id) REFERENCES cities(id)
+  );
+
+  CREATE TABLE IF NOT EXISTS waitlists (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    activity_id INTEGER NOT NULL,
+    user_id INTEGER NOT NULL,
+    status TEXT DEFAULT 'waiting',
+    queue_position INTEGER,
+    promoted_at DATETIME,
+    notified INTEGER DEFAULT 0,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (activity_id) REFERENCES activities(id),
+    FOREIGN KEY (user_id) REFERENCES users(id)
+  );
+
+  CREATE TABLE IF NOT EXISTS promotion_logs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    activity_id INTEGER NOT NULL,
+    waitlist_id INTEGER,
+    user_id INTEGER NOT NULL,
+    source_participation_id INTEGER,
+    cancelled_user_id INTEGER,
+    promoted_from_position INTEGER,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (activity_id) REFERENCES activities(id),
+    FOREIGN KEY (user_id) REFERENCES users(id)
   );
 
   CREATE TABLE IF NOT EXISTS users (
@@ -140,7 +167,7 @@ const insertCity = db.prepare(
   "INSERT OR IGNORE INTO cities (name, description, image_url) VALUES (?, ?, ?)",
 );
 const insertActivity = db.prepare(
-  "INSERT INTO activities (title, type, description, city_id, cover_image, status, start_date, end_date, reward_points, participation_method, reward_description) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+  "INSERT INTO activities (title, type, description, city_id, cover_image, status, start_date, end_date, reward_points, participation_method, reward_description, max_participants) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
 );
 const insertUser = db.prepare(
   "INSERT OR IGNORE INTO users (username, nickname, avatar, points) VALUES (?, ?, ?, ?)",
@@ -218,6 +245,7 @@ const activities = [
       "1. 报名参加活动\n2. 乘坐京张高铁前往各站点\n3. 在每个站点拍照打卡并上传\n4. 运营审核通过后获得积分",
     reward_description:
       "完成全部6个站点打卡，获得500积分；完成3个站点打卡，获得200积分。",
+    max_participants: 50,
     checkpoints: [
       "北京北站",
       "八达岭长城站",
@@ -242,6 +270,7 @@ const activities = [
     participation_method:
       "1. 报名参加活动\n2. 撰写你的西安旅游攻略（不少于500字）\n3. 上传攻略及配图\n4. 运营审核采纳后获得积分",
     reward_description: "攻略被采纳可获得300积分，优质攻略额外奖励200积分。",
+    max_participants: 100,
     checkpoints: [],
   },
   {
@@ -260,6 +289,7 @@ const activities = [
       "1. 报名参加活动\n2. 记录您的成都旅居故事\n3. 上传文字和照片\n4. 审核通过获得积分",
     reward_description:
       "故事分享通过审核获得200积分，精选故事额外奖励300积分。",
+    max_participants: 30,
     checkpoints: [],
   },
   {
@@ -276,6 +306,7 @@ const activities = [
     participation_method:
       "1. 报名参加活动\n2. 前往西湖各景点打卡\n3. 上传打卡照片\n4. 审核通过获得积分",
     reward_description: "完成全部10个景点打卡，获得400积分。",
+    max_participants: 80,
     checkpoints: [
       "苏堤春晓",
       "断桥残雪",
@@ -303,6 +334,7 @@ const activities = [
     participation_method:
       "1. 报名活动\n2. 撰写昆明旅居攻略\n3. 上传作品\n4. 审核通过获得积分",
     reward_description: "攻略采纳获得350积分，精选攻略额外奖励250积分。",
+    max_participants: 0,
     checkpoints: [],
   },
 ];
@@ -425,6 +457,7 @@ try {
         activity.reward_points,
         activity.participation_method,
         activity.reward_description,
+        activity.max_participants,
       );
 
       const activityId = info.lastInsertRowid;

@@ -1,10 +1,16 @@
 import React, { useState, useEffect } from "react";
 import { Link, Navigate } from "react-router-dom";
-import { participationsAPI, redemptionsAPI, couponsAPI } from "../api";
+import {
+  participationsAPI,
+  redemptionsAPI,
+  couponsAPI,
+  waitlistsAPI,
+} from "../api";
 
 function Profile({ currentUser }) {
   const [activeTab, setActiveTab] = useState("activities");
   const [participations, setParticipations] = useState([]);
+  const [waitlists, setWaitlists] = useState([]);
   const [redemptions, setRedemptions] = useState([]);
   const [coupons, setCoupons] = useState([]);
   const [showCouponModal, setShowCouponModal] = useState(false);
@@ -13,6 +19,7 @@ function Profile({ currentUser }) {
   useEffect(() => {
     if (currentUser) {
       loadParticipations();
+      loadWaitlists();
       loadRedemptions();
       loadCoupons();
     }
@@ -24,6 +31,15 @@ function Profile({ currentUser }) {
       setParticipations(res.data);
     } catch (err) {
       console.error("加载参与记录失败", err);
+    }
+  };
+
+  const loadWaitlists = async () => {
+    try {
+      const res = await waitlistsAPI.getAll({ userId: currentUser.id });
+      setWaitlists(res.data);
+    } catch (err) {
+      console.error("加载候补记录失败", err);
     }
   };
 
@@ -59,6 +75,16 @@ function Profile({ currentUser }) {
       pending: "待审核",
       approved: "已通过",
       rejected: "已拒绝",
+      cancelled: "已取消",
+    };
+    return statuses[status] || status;
+  };
+
+  const getWaitlistStatusLabel = (status) => {
+    const statuses = {
+      waiting: "候补中",
+      promoted: "已补位",
+      closed: "已关闭",
     };
     return statuses[status] || status;
   };
@@ -125,7 +151,10 @@ function Profile({ currentUser }) {
             className={`tab-item ${activeTab === "activities" ? "active" : ""}`}
             onClick={() => setActiveTab("activities")}
           >
-            我的活动 ({participations.length})
+            我的活动 (
+            {participations.length +
+              waitlists.filter((w) => w.status === "waiting").length}
+            )
           </div>
           <div
             className={`tab-item ${activeTab === "redemptions" ? "active" : ""}`}
@@ -143,13 +172,13 @@ function Profile({ currentUser }) {
 
         {activeTab === "activities" && (
           <div className="profile-content">
-            {participations.length > 0 ? (
+            {participations.length > 0 || waitlists.length > 0 ? (
               <div className="record-list">
                 {participations.map((record) => (
                   <Link
-                    key={record.id}
+                    key={`p-${record.id}`}
                     to={`/activities/${record.activity_id}`}
-                    className="record-item"
+                    className={`record-item ${record.status === "cancelled" ? "record-cancelled" : ""}`}
                   >
                     <div className="record-info">
                       <h4>{record.activity_title}</h4>
@@ -157,6 +186,7 @@ function Profile({ currentUser }) {
                         <span className={`badge badge-${record.activity_type}`}>
                           {getTypeLabel(record.activity_type)}
                         </span>
+                        <span className="badge badge-enrolled">正式报名</span>
                         <span className="text-sm text-muted">
                           📍 {record.city_name}
                         </span>
@@ -177,6 +207,55 @@ function Profile({ currentUser }) {
                       {record.points_awarded > 0 && (
                         <span className="points">+{record.points_awarded}</span>
                       )}
+                    </div>
+                  </Link>
+                ))}
+                {waitlists.map((wl) => (
+                  <Link
+                    key={`w-${wl.id}`}
+                    to={`/activities/${wl.activity_id}`}
+                    className={`record-item record-waitlist ${wl.status === "closed" ? "record-cancelled" : ""}`}
+                  >
+                    <div className="record-info">
+                      <h4>{wl.activity_title}</h4>
+                      <div className="record-meta">
+                        <span className={`badge badge-${wl.activity_type}`}>
+                          {getTypeLabel(wl.activity_type)}
+                        </span>
+                        <span className="badge badge-waiting">候补队列</span>
+                        <span className="text-sm text-muted">
+                          📍 {wl.city_name}
+                        </span>
+                        <span className="text-sm text-muted">
+                          加入时间：{wl.created_at}
+                        </span>
+                      </div>
+                      {wl.status === "waiting" && (
+                        <p
+                          className="record-content text-sm"
+                          style={{ color: "#92400e" }}
+                        >
+                          🕐 当前候补排位：第 {wl.queue_position} 位
+                        </p>
+                      )}
+                      {wl.status === "promoted" && (
+                        <p
+                          className="record-content text-sm"
+                          style={{ color: "#065f46" }}
+                        >
+                          🎉 已通过候补自动补位获得参与名额
+                        </p>
+                      )}
+                      {wl.status === "closed" && (
+                        <p className="record-content text-sm text-muted">
+                          活动收官，候补队列已关闭
+                        </p>
+                      )}
+                    </div>
+                    <div className="record-status">
+                      <span className={`badge badge-waitlist-${wl.status}`}>
+                        {getWaitlistStatusLabel(wl.status)}
+                      </span>
                     </div>
                   </Link>
                 ))}
@@ -326,43 +405,69 @@ function Profile({ currentUser }) {
 
       {showCouponModal && selectedCoupon && (
         <div
-          className="modal-overlay" onClick={() => setShowCouponModal(false)}
+          className="modal-overlay"
+          onClick={() => setShowCouponModal(false)}
         >
-          <div className="modal-content coupon-modal" onClick={(e) => e.stopPropagation()}>
+          <div
+            className="modal-content coupon-modal"
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="modal-header">
               <h3 className="modal-title">优惠券详情</h3>
               <button
-                className="modal-close" onClick={() => setShowCouponModal(false)}
+                className="modal-close"
+                onClick={() => setShowCouponModal(false)}
               >
                 ×
               </button>
             </div>
             <div className="modal-body">
-              <div className={`coupon-detail-card ${getCouponStatusClass(selectedCoupon.status)}`}>
+              <div
+                className={`coupon-detail-card ${getCouponStatusClass(selectedCoupon.status)}`}
+              >
                 <div className="coupon-detail-left">
                   <div className="coupon-amount">
                     <span className="currency">¥</span>
                     <span className="amount">
-                      {selectedCoupon.reward_name.includes("50") ? "50" : selectedCoupon.reward_name.includes("100") ? "100" : "优惠"}
+                      {selectedCoupon.reward_name.includes("50")
+                        ? "50"
+                        : selectedCoupon.reward_name.includes("100")
+                          ? "100"
+                          : "优惠"}
                     </span>
                   </div>
                   <div className="coupon-name">
-                    {selectedCoupon.reward_name.includes("50") ? "满200可用" : selectedCoupon.reward_name.includes("100") ? "满500可用" : "高铁优惠券"}
+                    {selectedCoupon.reward_name.includes("50")
+                      ? "满200可用"
+                      : selectedCoupon.reward_name.includes("100")
+                        ? "满500可用"
+                        : "高铁优惠券"}
                   </div>
                 </div>
                 <div className="coupon-detail-right">
-                  <div className="coupon-title">{selectedCoupon.reward_name}</div>
-                  <div className="coupon-desc">{selectedCoupon.reward_description}</div>
-                  <div className="coupon-expire">有效期至：{selectedCoupon.expire_date}</div>
+                  <div className="coupon-title">
+                    {selectedCoupon.reward_name}
+                  </div>
+                  <div className="coupon-desc">
+                    {selectedCoupon.reward_description}
+                  </div>
+                  <div className="coupon-expire">
+                    有效期至：{selectedCoupon.expire_date}
+                  </div>
                 </div>
               </div>
 
               <div className="coupon-code-section">
                 <div className="coupon-code-label">优惠券码</div>
                 <div className="coupon-code">
-                  <span className="code-text">{selectedCoupon.coupon_code}</span>
+                  <span className="code-text">
+                    {selectedCoupon.coupon_code}
+                  </span>
                   {selectedCoupon.status === "pending" && (
-                    <button className="btn btn-secondary btn-sm" onClick={copyCouponCode}>
+                    <button
+                      className="btn btn-secondary btn-sm"
+                      onClick={copyCouponCode}
+                    >
                       复制
                     </button>
                   )}
@@ -379,13 +484,16 @@ function Profile({ currentUser }) {
               {selectedCoupon.status === "used" && (
                 <div className="coupon-used-info">
                   <p>使用时间：{selectedCoupon.used_at}</p>
-                  {selectedCoupon.verify_note && <p>核销备注：{selectedCoupon.verify_note}</p>}
+                  {selectedCoupon.verify_note && (
+                    <p>核销备注：{selectedCoupon.verify_note}</p>
+                  )}
                 </div>
               )}
             </div>
             <div className="modal-footer">
               <button
-                className="btn btn-secondary" onClick={() => setShowCouponModal(false)}
+                className="btn btn-secondary"
+                onClick={() => setShowCouponModal(false)}
               >
                 关闭
               </button>
@@ -662,6 +770,33 @@ function Profile({ currentUser }) {
           font-size: 13px;
           color: #065f46;
           margin-bottom: 4px;
+        }
+        .badge-enrolled {
+          background: #dbeafe;
+          color: #1e40af;
+        }
+        .badge-waiting {
+          background: #fef3c7;
+          color: #92400e;
+        }
+        .badge-waitlist-waiting {
+          background: #fef3c7;
+          color: #92400e;
+        }
+        .badge-waitlist-promoted {
+          background: #d1fae5;
+          color: #065f46;
+        }
+        .badge-waitlist-closed {
+          background: #e5e7eb;
+          color: #6b7280;
+        }
+        .record-cancelled {
+          opacity: 0.6;
+        }
+        .record-waitlist {
+          border-left: 4px solid #f59e0b;
+          padding-left: 12px;
         }
         @media (max-width: 768px) {
           .profile-info {

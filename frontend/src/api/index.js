@@ -38,6 +38,12 @@ export const participationsAPI = {
   create: (data) => api.post("/participations", data),
   review: (id, data) => api.put(`/participations/${id}/review`, data),
   submit: (id, data) => api.put(`/participations/${id}/submit`, data),
+  cancel: (id) => api.delete(`/participations/${id}/cancel`),
+};
+
+export const waitlistsAPI = {
+  getAll: (params) => api.get("/waitlists", { params }),
+  getByActivity: (activityId) => api.get(`/waitlists/activity/${activityId}`),
 };
 
 export const checkinsAPI = {
@@ -69,6 +75,7 @@ export const statsAPI = {
   getByActivity: () => api.get("/stats/by-activity"),
   getByCity: () => api.get("/stats/by-city"),
   getCoupons: () => api.get("/stats/coupons"),
+  getPromotionLogs: (params) => api.get("/stats/promotion-logs", { params }),
 };
 
 export const adminAPI = {

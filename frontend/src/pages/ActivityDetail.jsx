@@ -1,12 +1,18 @@
 import React, { useState, useEffect } from "react";
 import { useParams, useNavigate } from "react-router-dom";
-import { activitiesAPI, participationsAPI, checkinsAPI } from "../api";
+import {
+  activitiesAPI,
+  participationsAPI,
+  checkinsAPI,
+  waitlistsAPI,
+} from "../api";
 
 function ActivityDetail({ currentUser, onUserUpdate }) {
   const { id } = useParams();
   const navigate = useNavigate();
   const [activity, setActivity] = useState(null);
   const [participation, setParticipation] = useState(null);
+  const [userWaitlist, setUserWaitlist] = useState(null);
   const [userCheckins, setUserCheckins] = useState([]);
   const [showSubmitModal, setShowSubmitModal] = useState(false);
   const [submitContent, setSubmitContent] = useState("");
@@ -19,6 +25,7 @@ function ActivityDetail({ currentUser, onUserUpdate }) {
   useEffect(() => {
     if (currentUser && activity) {
       loadParticipation();
+      loadWaitlist();
     }
   }, [currentUser, activity]);
 
@@ -40,12 +47,39 @@ function ActivityDetail({ currentUser, onUserUpdate }) {
         activityId: id,
       });
       if (res.data.length > 0) {
-        setParticipation(res.data[0]);
-        const checkinRes = await checkinsAPI.getByUser(currentUser.id, id);
-        setUserCheckins(checkinRes.data);
+        const p = res.data[0];
+        setParticipation(p);
+        setUserWaitlist(null);
+        if (p.status !== "cancelled") {
+          const checkinRes = await checkinsAPI.getByUser(currentUser.id, id);
+          setUserCheckins(checkinRes.data);
+        }
+      } else {
+        setParticipation(null);
       }
     } catch (err) {
       console.error("加载参与记录失败", err);
+    }
+  };
+
+  const loadWaitlist = async () => {
+    try {
+      const res = await waitlistsAPI.getAll({
+        userId: currentUser.id,
+        activityId: id,
+      });
+      if (res.data.length > 0) {
+        const wl = res.data[0];
+        if (wl.status === "waiting" || wl.status === "promoted") {
+          setUserWaitlist(wl);
+        } else {
+          setUserWaitlist(null);
+        }
+      } else {
+        setUserWaitlist(null);
+      }
+    } catch (err) {
+      console.error("加载候补记录失败", err);
     }
   };
 
@@ -58,6 +92,14 @@ function ActivityDetail({ currentUser, onUserUpdate }) {
       alert("活动已收官，无法参与");
       return;
     }
+    const slot = activity.slot_stats || {};
+    const isJoinWaitlist = slot.is_full && slot.max_participants > 0;
+    const confirmMsg = isJoinWaitlist
+      ? `当前名额已满，确认加入候补队列吗？\n当前候补人数：${slot.waitlist_count}人\n有空位将按顺序自动补位并通知您。`
+      : "确认报名参加此活动吗？";
+
+    if (!window.confirm(confirmMsg)) return;
+
     try {
       const res = await participationsAPI.create({
         user_id: currentUser.id,
@@ -65,10 +107,39 @@ function ActivityDetail({ currentUser, onUserUpdate }) {
         content: "",
         images: "",
       });
-      alert("报名成功！");
+      if (res.data && res.data.status === "waitlist") {
+        alert(
+          res.message ||
+            `名额已满，已加入候补队列（第${res.data.queue_position}位），有空位将自动补位并通知您！`,
+        );
+      } else {
+        alert(res.message || "报名成功！");
+      }
       loadParticipation();
+      loadWaitlist();
+      loadActivity();
     } catch (err) {
       alert(err.response?.data?.error || "报名失败");
+    }
+  };
+
+  const handleCancelParticipation = async () => {
+    if (!participation) return;
+    const msg =
+      activity?.slot_stats?.max_participants > 0
+        ? "确定取消报名吗？\n如有候补用户，系统将自动补位并通知对方。"
+        : "确定取消报名吗？";
+    if (!window.confirm(msg)) return;
+
+    try {
+      const res = await participationsAPI.cancel(participation.id);
+      alert(res.message || "已取消报名");
+      setParticipation(null);
+      setUserCheckins([]);
+      loadWaitlist();
+      loadActivity();
+    } catch (err) {
+      alert(err.response?.data?.error || "取消失败");
     }
   };
 
@@ -136,12 +207,60 @@ function ActivityDetail({ currentUser, onUserUpdate }) {
       pending: "待审核",
       approved: "已通过",
       rejected: "已拒绝",
+      cancelled: "已取消",
+    };
+    return statuses[status] || status;
+  };
+
+  const getWaitlistStatusLabel = (status) => {
+    const statuses = {
+      waiting: "候补中",
+      promoted: "已补位",
+      closed: "已关闭",
     };
     return statuses[status] || status;
   };
 
   const isChecked = (checkpointId) => {
     return userCheckins.some((c) => c.checkpoint_id === checkpointId);
+  };
+
+  const renderSlotInfo = () => {
+    const slot = activity?.slot_stats;
+    if (!slot) return null;
+    const max = slot.max_participants;
+    if (!max || max === 0) {
+      return (
+        <div className="slot-info slot-unlimited">
+          <span className="slot-icon">♾️</span>
+          <span className="slot-text">不限名额</span>
+        </div>
+      );
+    }
+    if (slot.is_full) {
+      return (
+        <div className="slot-info slot-full">
+          <span className="slot-icon">🔴</span>
+          <span className="slot-text">
+            名额已满 ({slot.enrolled_count}/{max})
+          </span>
+          {slot.waitlist_count > 0 && (
+            <span className="slot-sub">候补 {slot.waitlist_count} 人</span>
+          )}
+        </div>
+      );
+    }
+    return (
+      <div className="slot-info slot-available">
+        <span className="slot-icon">🟢</span>
+        <span className="slot-text">
+          剩余 {slot.remaining} 名 ({slot.enrolled_count}/{max})
+        </span>
+        {slot.waitlist_count > 0 && (
+          <span className="slot-sub">候补 {slot.waitlist_count} 人</span>
+        )}
+      </div>
+    );
   };
 
   if (loading) {
@@ -151,6 +270,15 @@ function ActivityDetail({ currentUser, onUserUpdate }) {
   if (!activity) {
     return <div className="container section text-center">活动不存在</div>;
   }
+
+  const slot = activity.slot_stats || {};
+  const canEnroll =
+    activity.status !== "ended" && !participation && !userWaitlist;
+  const enrollBtnText = () => {
+    if (activity.status === "ended") return "活动已收官";
+    if (slot.is_full && slot.max_participants > 0) return "加入候补队列";
+    return "立即报名";
+  };
 
   return (
     <div className="activity-detail">
@@ -173,6 +301,7 @@ function ActivityDetail({ currentUser, onUserUpdate }) {
                 📅 {activity.start_date} 至 {activity.end_date}
               </span>
             </div>
+            <div className="hero-slot">{renderSlotInfo()}</div>
           </div>
         </div>
         <div
@@ -219,15 +348,17 @@ function ActivityDetail({ currentUser, onUserUpdate }) {
                             {cp.description || "打卡站点"}
                           </p>
                         </div>
-                        {participation && activity.status !== "ended" && (
-                          <button
-                            className={`btn ${isChecked(cp.id) ? "btn-success" : "btn-primary"} btn-sm`}
-                            onClick={() => handleCheckin(cp.id)}
-                            disabled={isChecked(cp.id)}
-                          >
-                            {isChecked(cp.id) ? "已打卡" : "打卡"}
-                          </button>
-                        )}
+                        {participation &&
+                          participation.status !== "cancelled" &&
+                          activity.status !== "ended" && (
+                            <button
+                              className={`btn ${isChecked(cp.id) ? "btn-success" : "btn-primary"} btn-sm`}
+                              onClick={() => handleCheckin(cp.id)}
+                              disabled={isChecked(cp.id)}
+                            >
+                              {isChecked(cp.id) ? "已打卡" : "打卡"}
+                            </button>
+                          )}
                       </div>
                     ))}
                   </div>
@@ -238,7 +369,45 @@ function ActivityDetail({ currentUser, onUserUpdate }) {
           <div className="detail-side">
             <div className="side-card">
               <h3>我的参与</h3>
-              {participation ? (
+
+              {userWaitlist && userWaitlist.status === "waiting" && (
+                <div className="my-participation">
+                  <div
+                    className="flex-between"
+                    style={{ marginBottom: "16px" }}
+                  >
+                    <span>当前状态</span>
+                    <span className="badge badge-waiting">
+                      {getWaitlistStatusLabel(userWaitlist.status)}
+                    </span>
+                  </div>
+                  <div
+                    className="flex-between"
+                    style={{ marginBottom: "16px" }}
+                  >
+                    <span>候补排位</span>
+                    <span className="waitlist-position">
+                      第 {userWaitlist.queue_position} 位
+                    </span>
+                  </div>
+                  <div
+                    className="tip-box"
+                    style={{
+                      background: "#fef3c7",
+                      color: "#92400e",
+                      padding: "12px",
+                      borderRadius: "8px",
+                      fontSize: "13px",
+                      lineHeight: "1.6",
+                    }}
+                  >
+                    💡
+                    有名额释放时系统将按候补顺序自动补位，并通过站内消息通知您。
+                  </div>
+                </div>
+              )}
+
+              {participation && participation.status !== "cancelled" ? (
                 <div className="my-participation">
                   <div
                     className="flex-between"
@@ -249,6 +418,22 @@ function ActivityDetail({ currentUser, onUserUpdate }) {
                       {getParticipationStatusLabel(participation.status)}
                     </span>
                   </div>
+                  {userWaitlist && userWaitlist.status === "promoted" && (
+                    <div
+                      className="tip-box promoted-tip"
+                      style={{
+                        background: "#ecfdf5",
+                        color: "#065f46",
+                        padding: "12px",
+                        borderRadius: "8px",
+                        fontSize: "13px",
+                        lineHeight: "1.6",
+                        marginBottom: "16px",
+                      }}
+                    >
+                      🎉 恭喜！您已通过候补自动补位成功获得参与名额。
+                    </div>
+                  )}
                   {participation.points_awarded > 0 && (
                     <div
                       className="flex-between"
@@ -271,7 +456,7 @@ function ActivityDetail({ currentUser, onUserUpdate }) {
                     activity.status !== "ended" && (
                       <button
                         className="btn btn-primary"
-                        style={{ width: "100%" }}
+                        style={{ width: "100%", marginBottom: "8px" }}
                         onClick={() => setShowSubmitModal(true)}
                       >
                         提交作品
@@ -282,27 +467,52 @@ function ActivityDetail({ currentUser, onUserUpdate }) {
                     activity.status !== "ended" && (
                       <button
                         className="btn btn-primary"
-                        style={{ width: "100%" }}
+                        style={{ width: "100%", marginBottom: "8px" }}
                         onClick={() => setShowSubmitModal(true)}
                       >
                         重新提交
                       </button>
                     )}
+                  {activity.status !== "ended" && (
+                    <button
+                      className="btn btn-danger"
+                      style={{ width: "100%" }}
+                      onClick={handleCancelParticipation}
+                    >
+                      取消报名
+                    </button>
+                  )}
                 </div>
               ) : (
-                <div className="text-center" style={{ padding: "20px 0" }}>
-                  <p className="text-muted" style={{ marginBottom: "16px" }}>
-                    您还未参与此活动
-                  </p>
-                  <button
-                    className="btn btn-primary"
-                    style={{ width: "100%" }}
-                    onClick={handleParticipate}
-                    disabled={activity.status === "ended"}
-                  >
-                    {activity.status === "ended" ? "活动已收官" : "立即报名"}
-                  </button>
-                </div>
+                !userWaitlist && (
+                  <div className="text-center" style={{ padding: "20px 0" }}>
+                    <p className="text-muted" style={{ marginBottom: "16px" }}>
+                      您还未参与此活动
+                    </p>
+                    <button
+                      className={`btn ${slot.is_full && slot.max_participants > 0 ? "btn-warning" : "btn-primary"}`}
+                      style={{ width: "100%" }}
+                      onClick={handleParticipate}
+                      disabled={!canEnroll}
+                    >
+                      {activity.status === "ended"
+                        ? "活动已收官"
+                        : participation && participation.status === "cancelled"
+                          ? "已取消报名"
+                          : enrollBtnText()}
+                    </button>
+                    {slot.is_full &&
+                      slot.max_participants > 0 &&
+                      activity.status !== "ended" && (
+                        <p
+                          className="text-sm text-muted"
+                          style={{ marginTop: "10px" }}
+                        >
+                          名额已满，加入候补可自动补位
+                        </p>
+                      )}
+                  </div>
+                )
               )}
             </div>
 
@@ -327,6 +537,28 @@ function ActivityDetail({ currentUser, onUserUpdate }) {
                   <span className="info-label">奖励积分</span>
                   <span className="points">{activity.reward_points} 积分</span>
                 </div>
+                <div className="info-item">
+                  <span className="info-label">名额上限</span>
+                  <span>
+                    {slot.max_participants > 0
+                      ? `${slot.max_participants} 人`
+                      : "不限"}
+                  </span>
+                </div>
+                {slot.max_participants > 0 && (
+                  <>
+                    <div className="info-item">
+                      <span className="info-label">已报名</span>
+                      <span>{slot.enrolled_count} 人</span>
+                    </div>
+                    {slot.is_full && (
+                      <div className="info-item">
+                        <span className="info-label">候补人数</span>
+                        <span>{slot.waitlist_count} 人</span>
+                      </div>
+                    )}
+                  </>
+                )}
               </div>
             </div>
           </div>
@@ -410,6 +642,7 @@ function ActivityDetail({ currentUser, onUserUpdate }) {
           margin-bottom: 20px;
           display: flex;
           gap: 10px;
+          flex-wrap: wrap;
         }
         .hero-content h1 {
           font-size: 36px;
@@ -425,7 +658,28 @@ function ActivityDetail({ currentUser, onUserUpdate }) {
           display: flex;
           gap: 24px;
           font-size: 14px;
+          flex-wrap: wrap;
+          margin-bottom: 16px;
         }
+        .hero-slot {
+          margin-top: 8px;
+        }
+        .slot-info {
+          display: inline-flex;
+          align-items: center;
+          gap: 8px;
+          background: rgba(255,255,255,0.15);
+          padding: 8px 16px;
+          border-radius: 20px;
+          backdrop-filter: blur(4px);
+          font-size: 14px;
+        }
+        .slot-icon { font-size: 16px; }
+        .slot-text { font-weight: 600; }
+        .slot-sub { opacity: 0.85; font-size: 13px; margin-left: 4px; }
+        .slot-available .slot-text { color: #bbf7d0; }
+        .slot-full .slot-text { color: #fecaca; }
+        .slot-unlimited .slot-text { color: #bfdbfe; }
         .detail-grid {
           display: grid;
           grid-template-columns: 1fr 340px;
@@ -462,6 +716,7 @@ function ActivityDetail({ currentUser, onUserUpdate }) {
           justify-content: space-between;
           padding: 10px 0;
           border-bottom: 1px solid #f3f4f6;
+          align-items: center;
         }
         .info-list .info-item:last-child {
           border-bottom: none;
@@ -512,6 +767,38 @@ function ActivityDetail({ currentUser, onUserUpdate }) {
           font-size: 15px;
           margin-bottom: 4px;
         }
+        .waitlist-position {
+          font-size: 18px;
+          font-weight: 700;
+          color: #f59e0b;
+        }
+        .badge-waiting {
+          background: #fef3c7;
+          color: #92400e;
+        }
+        .btn-danger {
+          background: #ef4444;
+          color: white;
+          border: none;
+          padding: 10px 16px;
+          border-radius: 8px;
+          cursor: pointer;
+          font-size: 14px;
+          transition: all 0.2s;
+        }
+        .btn-danger:hover { background: #dc2626; }
+        .btn-warning {
+          background: #f59e0b;
+          color: white;
+          border: none;
+          padding: 10px 20px;
+          border-radius: 8px;
+          cursor: pointer;
+          font-size: 14px;
+          font-weight: 500;
+          transition: all 0.2s;
+        }
+        .btn-warning:hover { background: #d97706; }
         @media (max-width: 768px) {
           .detail-grid {
             grid-template-columns: 1fr;

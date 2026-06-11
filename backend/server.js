@@ -14,6 +14,119 @@ const db = new Database(path.join(__dirname, "data", "tielv.db"));
 db.pragma("journal_mode = WAL");
 db.pragma("foreign_keys = ON");
 
+const runMigrations = () => {
+  const columns = db
+    .prepare("PRAGMA table_info(activities)")
+    .all()
+    .map((c) => c.name);
+  if (!columns.includes("max_participants")) {
+    db.exec(
+      "ALTER TABLE activities ADD COLUMN max_participants INTEGER DEFAULT 0",
+    );
+    console.log("✓ 已添加 activities.max_participants 列");
+  }
+
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS waitlists (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      activity_id INTEGER NOT NULL,
+      user_id INTEGER NOT NULL,
+      status TEXT DEFAULT 'waiting',
+      queue_position INTEGER,
+      promoted_at DATETIME,
+      notified INTEGER DEFAULT 0,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY (activity_id) REFERENCES activities(id),
+      FOREIGN KEY (user_id) REFERENCES users(id)
+    );
+
+    CREATE TABLE IF NOT EXISTS promotion_logs (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      activity_id INTEGER NOT NULL,
+      waitlist_id INTEGER,
+      user_id INTEGER NOT NULL,
+      source_participation_id INTEGER,
+      cancelled_user_id INTEGER,
+      promoted_from_position INTEGER,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY (activity_id) REFERENCES activities(id),
+      FOREIGN KEY (user_id) REFERENCES users(id)
+    );
+  `);
+  console.log("✓ waitlists / promotion_logs 表就绪");
+};
+runMigrations();
+
+const getActivitySlotStats = (activityId) => {
+  const activity = db
+    .prepare("SELECT max_participants, status FROM activities WHERE id = ?")
+    .get(activityId);
+  if (!activity) return null;
+
+  const max = activity.max_participants || 0;
+  const enrolled = db
+    .prepare(
+      "SELECT COUNT(*) as count FROM participations WHERE activity_id = ? AND status != 'cancelled'",
+    )
+    .get(activityId).count;
+
+  const waitlistCount = db
+    .prepare(
+      "SELECT COUNT(*) as count FROM waitlists WHERE activity_id = ? AND status = 'waiting'",
+    )
+    .get(activityId).count;
+
+  const promotedCount = db
+    .prepare(
+      "SELECT COUNT(*) as count FROM waitlists WHERE activity_id = ? AND status = 'promoted'",
+    )
+    .get(activityId).count;
+
+  const remaining = max === 0 ? -1 : Math.max(0, max - enrolled);
+  const isFull = max > 0 && remaining <= 0;
+
+  return {
+    max_participants: max,
+    enrolled_count: enrolled,
+    waitlist_count: waitlistCount,
+    promoted_count: promotedCount,
+    remaining,
+    is_full: isFull,
+    activity_status: activity.status,
+  };
+};
+
+const getUserWaitlistInfo = (activityId, userId) => {
+  if (!userId) return null;
+  const wl = db
+    .prepare(
+      "SELECT * FROM waitlists WHERE activity_id = ? AND user_id = ? ORDER BY id DESC LIMIT 1",
+    )
+    .get(activityId, userId);
+  if (!wl) return null;
+  if (wl.status === "waiting") {
+    const pos = db
+      .prepare(
+        "SELECT COUNT(*) + 1 as pos FROM waitlists WHERE activity_id = ? AND status = 'waiting' AND id < ?",
+      )
+      .get(activityId, wl.id).pos;
+    return { ...wl, queue_position: pos };
+  }
+  return wl;
+};
+
+const recomputeWaitlistPositions = (activityId) => {
+  const waiting = db
+    .prepare(
+      "SELECT id FROM waitlists WHERE activity_id = ? AND status = 'waiting' ORDER BY id ASC",
+    )
+    .all(activityId);
+  const updateStmt = db.prepare(
+    "UPDATE waitlists SET queue_position = ? WHERE id = ?",
+  );
+  waiting.forEach((w, idx) => updateStmt.run(idx + 1, w.id));
+};
+
 app.get("/api/health", (req, res) => {
   res.json({ status: "ok", message: "铁旅融合·乐游中国 API 服务正常" });
 });
@@ -47,7 +160,12 @@ app.get("/api/activities", (req, res) => {
   sql += " ORDER BY a.created_at DESC";
 
   const activities = db.prepare(sql).all(...params);
-  res.json({ data: activities });
+  const enriched = activities.map((a) => {
+    const slot = getActivitySlotStats(a.id);
+    return { ...a, slot_stats: slot };
+  });
+
+  res.json({ data: enriched });
 });
 
 app.get("/api/activities/:id", (req, res) => {
@@ -72,7 +190,9 @@ app.get("/api/activities/:id", (req, res) => {
     )
     .all(req.params.id);
 
-  res.json({ data: { ...activity, checkpoints } });
+  const slotStats = getActivitySlotStats(req.params.id);
+
+  res.json({ data: { ...activity, checkpoints, slot_stats: slotStats } });
 });
 
 app.post("/api/activities", (req, res) => {
@@ -89,13 +209,14 @@ app.post("/api/activities", (req, res) => {
     participation_method,
     reward_description,
     checkpoints,
+    max_participants,
   } = req.body;
 
   const info = db
     .prepare(
       `
-    INSERT INTO activities (title, type, description, city_id, cover_image, status, start_date, end_date, reward_points, participation_method, reward_description)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO activities (title, type, description, city_id, cover_image, status, start_date, end_date, reward_points, participation_method, reward_description, max_participants)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `,
     )
     .run(
@@ -110,6 +231,7 @@ app.post("/api/activities", (req, res) => {
       reward_points,
       participation_method,
       reward_description,
+      max_participants || 0,
     );
 
   if (checkpoints && checkpoints.length > 0) {
@@ -143,28 +265,45 @@ app.put("/api/activities/:id", (req, res) => {
     reward_points,
     participation_method,
     reward_description,
+    max_participants,
   } = req.body;
 
-  db.prepare(
-    `
+  const tx = db.transaction(() => {
+    const oldActivity = db
+      .prepare("SELECT status FROM activities WHERE id = ?")
+      .get(req.params.id);
+
+    db.prepare(
+      `
     UPDATE activities 
-    SET title = ?, type = ?, description = ?, city_id = ?, cover_image = ?, status = ?, start_date = ?, end_date = ?, reward_points = ?, participation_method = ?, reward_description = ?
+    SET title = ?, type = ?, description = ?, city_id = ?, cover_image = ?, status = ?, start_date = ?, end_date = ?, reward_points = ?, participation_method = ?, reward_description = ?, max_participants = ?
     WHERE id = ?
   `,
-  ).run(
-    title,
-    type,
-    description,
-    city_id,
-    cover_image,
-    status,
-    start_date,
-    end_date,
-    reward_points,
-    participation_method,
-    reward_description,
-    req.params.id,
-  );
+    ).run(
+      title,
+      type,
+      description,
+      city_id,
+      cover_image,
+      status,
+      start_date,
+      end_date,
+      reward_points,
+      participation_method,
+      reward_description,
+      max_participants || 0,
+      req.params.id,
+    );
+
+    if (oldActivity && oldActivity.status !== "ended" && status === "ended") {
+      db.prepare(
+        "UPDATE waitlists SET status = 'closed' WHERE activity_id = ? AND status = 'waiting'",
+      ).run(req.params.id);
+      recomputeWaitlistPositions(req.params.id);
+    }
+  });
+
+  tx();
 
   res.json({ data: { id: req.params.id } });
 });
@@ -231,7 +370,7 @@ app.post("/api/participations", (req, res) => {
   const { user_id, activity_id, content, images } = req.body;
 
   const activity = db
-    .prepare("SELECT status FROM activities WHERE id = ?")
+    .prepare("SELECT status, max_participants FROM activities WHERE id = ?")
     .get(activity_id);
   if (!activity) {
     return res.status(404).json({ error: "活动不存在" });
@@ -242,11 +381,50 @@ app.post("/api/participations", (req, res) => {
 
   const existing = db
     .prepare(
-      "SELECT * FROM participations WHERE user_id = ? AND activity_id = ?",
+      "SELECT * FROM participations WHERE user_id = ? AND activity_id = ? AND status != 'cancelled'",
     )
     .get(user_id, activity_id);
   if (existing) {
     return res.status(400).json({ error: "您已报名该活动" });
+  }
+
+  const existingWaitlist = db
+    .prepare(
+      "SELECT * FROM waitlists WHERE user_id = ? AND activity_id = ? AND status = 'waiting'",
+    )
+    .get(user_id, activity_id);
+  if (existingWaitlist) {
+    return res.status(400).json({ error: "您已在候补队列中" });
+  }
+
+  const slotStats = getActivitySlotStats(activity_id);
+  const max = activity.max_participants || 0;
+
+  if (max > 0 && slotStats.is_full) {
+    const countBefore = db
+      .prepare(
+        "SELECT COUNT(*) as count FROM waitlists WHERE activity_id = ? AND status = 'waiting'",
+      )
+      .get(activity_id).count;
+
+    const info = db
+      .prepare(
+        `
+      INSERT INTO waitlists (activity_id, user_id, status, queue_position)
+      VALUES (?, ?, 'waiting', ?)
+    `,
+      )
+      .run(activity_id, user_id, countBefore + 1);
+
+    return res.json({
+      data: {
+        id: info.lastInsertRowid,
+        status: "waitlist",
+        queue_position: countBefore + 1,
+        waitlist_id: info.lastInsertRowid,
+      },
+      message: `名额已满，已加入候补队列（第${countBefore + 1}位），有空位将自动补位并通知您`,
+    });
   }
 
   const info = db
@@ -258,11 +436,163 @@ app.post("/api/participations", (req, res) => {
     )
     .run(user_id, activity_id, content || "", images || "");
 
-  res.json({ data: { id: info.lastInsertRowid, status: "pending" } });
+  res.json({
+    data: { id: info.lastInsertRowid, status: "pending" },
+    message: "报名成功！",
+  });
+});
+
+app.delete("/api/participations/:id/cancel", (req, res) => {
+  const participation = db
+    .prepare("SELECT * FROM participations WHERE id = ?")
+    .get(req.params.id);
+  if (!participation) {
+    return res.status(404).json({ error: "报名记录不存在" });
+  }
+
+  const activity = db
+    .prepare("SELECT status, max_participants FROM activities WHERE id = ?")
+    .get(participation.activity_id);
+
+  const tx = db.transaction(() => {
+    db.prepare(
+      "UPDATE participations SET status = 'cancelled' WHERE id = ?",
+    ).run(req.params.id);
+
+    if (
+      activity &&
+      activity.status !== "ended" &&
+      activity.max_participants > 0
+    ) {
+      const next = db
+        .prepare(
+          "SELECT * FROM waitlists WHERE activity_id = ? AND status = 'waiting' ORDER BY id ASC LIMIT 1",
+        )
+        .get(participation.activity_id);
+
+      if (next) {
+        const oldPos = next.queue_position;
+
+        db.prepare(
+          "UPDATE waitlists SET status = 'promoted', promoted_at = CURRENT_TIMESTAMP, notified = 1 WHERE id = ?",
+        ).run(next.id);
+
+        const pInfo = db
+          .prepare(
+            `
+          INSERT INTO participations (user_id, activity_id, status, content, images)
+          VALUES (?, ?, 'pending', '', '')
+        `,
+          )
+          .run(next.user_id, participation.activity_id);
+
+        db.prepare(
+          `
+          INSERT INTO promotion_logs (activity_id, waitlist_id, user_id, source_participation_id, cancelled_user_id, promoted_from_position)
+          VALUES (?, ?, ?, ?, ?, ?)
+        `,
+        ).run(
+          participation.activity_id,
+          next.id,
+          next.user_id,
+          req.params.id,
+          participation.user_id,
+          oldPos,
+        );
+
+        recomputeWaitlistPositions(participation.activity_id);
+
+        tx.__promoted = {
+          waitlist_id: next.id,
+          user_id: next.user_id,
+          participation_id: pInfo.lastInsertRowid,
+          position: oldPos,
+        };
+      }
+    }
+  });
+
+  tx();
+
+  const result = {
+    data: {
+      success: true,
+      cancelled: true,
+      promoted: tx.__promoted || null,
+    },
+  };
+  if (tx.__promoted) {
+    result.message = `已取消报名，候补第${tx.__promoted.position}位用户已自动补位成功并通知`;
+  } else {
+    result.message = "已取消报名";
+  }
+
+  res.json(result);
+});
+
+app.get("/api/waitlists", (req, res) => {
+  const { userId, activityId, status } = req.query;
+
+  let sql = `SELECT w.*, a.title as activity_title, a.type as activity_type,
+             a.status as activity_status, a.start_date, a.end_date,
+             a.cover_image, c.name as city_name,
+             u.nickname as user_nickname, u.avatar as user_avatar
+             FROM waitlists w
+             LEFT JOIN activities a ON w.activity_id = a.id
+             LEFT JOIN users u ON w.user_id = u.id
+             LEFT JOIN cities c ON a.city_id = c.id
+             WHERE 1=1`;
+  const params = [];
+
+  if (userId) {
+    sql += " AND w.user_id = ?";
+    params.push(userId);
+  }
+  if (activityId) {
+    sql += " AND w.activity_id = ?";
+    params.push(activityId);
+  }
+  if (status) {
+    sql += " AND w.status = ?";
+    params.push(status);
+  }
+
+  sql += " ORDER BY w.created_at DESC";
+
+  const waitlists = db.prepare(sql).all(...params);
+
+  const enriched = waitlists.map((w) => {
+    if (w.status === "waiting") {
+      const pos = db
+        .prepare(
+          "SELECT COUNT(*) + 1 as pos FROM waitlists WHERE activity_id = ? AND status = 'waiting' AND id < ?",
+        )
+        .get(w.activity_id, w.id).pos;
+      return { ...w, queue_position: pos };
+    }
+    return w;
+  });
+
+  res.json({ data: enriched });
+});
+
+app.get("/api/waitlists/activity/:activityId", (req, res) => {
+  const waitlists = db
+    .prepare(
+      `
+    SELECT w.*, u.nickname, u.avatar, u.username
+    FROM waitlists w
+    LEFT JOIN users u ON w.user_id = u.id
+    WHERE w.activity_id = ?
+    ORDER BY w.id ASC
+  `,
+    )
+    .all(req.params.activityId);
+  res.json({ data: waitlists });
 });
 
 app.get("/api/participations", (req, res) => {
-  const { userId, activityId, status } = req.query;
+  const { userId, activityId, status, includeCancelled } = req.query;
 
   let sql = `SELECT p.*, a.title as activity_title, a.type as activity_type, 
              u.nickname as user_nickname, u.avatar as user_avatar,
@@ -274,6 +604,9 @@ app.get("/api/participations", (req, res) => {
              WHERE 1=1`;
   const params = [];
 
+  if (!includeCancelled || includeCancelled === "false") {
+    sql += " AND p.status != 'cancelled'";
+  }
   if (userId) {
     sql += " AND p.user_id = ?";
     params.push(userId);
@@ -793,6 +1126,11 @@ app.get("/api/stats/overview", (req, res) => {
       "SELECT COUNT(*) as count FROM participations WHERE status = 'approved'",
     )
     .get().count;
+  const totalEnrolled = db
+    .prepare(
+      "SELECT COUNT(*) as count FROM participations WHERE status != 'cancelled'",
+    )
+    .get().count;
   const totalPoints =
     db.prepare("SELECT SUM(points) as total FROM users").get().total || 0;
 
@@ -812,16 +1150,38 @@ app.get("/api/stats/overview", (req, res) => {
     .prepare("SELECT COUNT(*) as count FROM coupons WHERE status = 'expired'")
     .get().count;
 
+  const totalWaitlist = db
+    .prepare("SELECT COUNT(*) as count FROM waitlists WHERE status = 'waiting'")
+    .get().count;
+  const totalPromoted = db
+    .prepare("SELECT COUNT(*) as count FROM promotion_logs")
+    .get().count;
+  const totalCancelled = db
+    .prepare(
+      "SELECT COUNT(*) as count FROM participations WHERE status = 'cancelled'",
+    )
+    .get().count;
+  const activitiesWithLimit = db
+    .prepare(
+      "SELECT COUNT(*) as count FROM activities WHERE max_participants > 0",
+    )
+    .get().count;
+
   res.json({
     data: {
       totalUsers,
       totalActivities,
       ongoingActivities,
       totalParticipations,
+      totalEnrolled,
       totalPoints,
       totalCouponsIssued,
       totalCouponsUsed,
       totalCouponsExpired,
+      totalWaitlist,
+      totalPromoted,
+      totalCancelled,
+      activitiesWithLimit,
     },
   });
 });
@@ -830,10 +1190,14 @@ app.get("/api/stats/by-activity", (req, res) => {
   const stats = db
     .prepare(
       `
-    SELECT a.id, a.title, a.type, a.status, c.name as city_name,
-           COUNT(p.id) as participation_count,
+    SELECT a.id, a.title, a.type, a.status, a.max_participants, c.name as city_name,
+           COUNT(DISTINCT CASE WHEN p.status != 'cancelled' THEN p.id END) as participation_count,
            SUM(CASE WHEN p.status = 'approved' THEN 1 ELSE 0 END) as approved_count,
-           SUM(p.points_awarded) as total_points_awarded
+           SUM(p.points_awarded) as total_points_awarded,
+           (SELECT COUNT(*) FROM waitlists w WHERE w.activity_id = a.id AND w.status = 'waiting') as waitlist_count,
+           (SELECT COUNT(*) FROM waitlists w WHERE w.activity_id = a.id AND w.status = 'promoted') as promoted_count,
+           (SELECT COUNT(*) FROM promotion_logs pl WHERE pl.activity_id = a.id) as promotion_log_count,
+           (SELECT COUNT(*) FROM participations p2 WHERE p2.activity_id = a.id AND p2.status = 'cancelled') as cancelled_count
     FROM activities a
     LEFT JOIN cities c ON a.city_id = c.id
     LEFT JOIN participations p ON a.id = p.activity_id
@@ -843,7 +1207,19 @@ app.get("/api/stats/by-activity", (req, res) => {
     )
     .all();
 
-  res.json({ data: stats });
+  const enriched = stats.map((s) => {
+    const max = s.max_participants || 0;
+    const enrolled = s.participation_count || 0;
+    const remaining = max === 0 ? -1 : Math.max(0, max - enrolled);
+    return {
+      ...s,
+      remaining_slots: remaining,
+      is_full: max > 0 && remaining <= 0,
+      fill_rate: max > 0 ? Math.round((enrolled / max) * 100) : null,
+    };
+  });
+
+  res.json({ data: enriched });
 });
 
 app.get("/api/stats/by-city", (req, res) => {
@@ -852,9 +1228,12 @@ app.get("/api/stats/by-city", (req, res) => {
       `
     SELECT c.id, c.name, c.image_url,
            COUNT(a.id) as activity_count,
-           COUNT(p.id) as participation_count,
+           COUNT(DISTINCT CASE WHEN p.status != 'cancelled' THEN p.id END) as participation_count,
            SUM(CASE WHEN a.type = 'checkin' AND p.status = 'approved' THEN 1 ELSE 0 END) as checkin_complete_count,
-           SUM(CASE WHEN a.type = 'strategy' AND p.status = 'approved' THEN 1 ELSE 0 END) as strategy_approved_count
+           SUM(CASE WHEN a.type = 'strategy' AND p.status = 'approved' THEN 1 ELSE 0 END) as strategy_approved_count,
+           (SELECT COUNT(*) FROM waitlists w 
+            LEFT JOIN activities a2 ON w.activity_id = a2.id 
+            WHERE a2.city_id = c.id AND w.status = 'waiting') as waitlist_count
     FROM cities c
     LEFT JOIN activities a ON c.id = a.city_id
     LEFT JOIN participations p ON a.id = p.activity_id
@@ -865,6 +1244,35 @@ app.get("/api/stats/by-city", (req, res) => {
     .all();
 
   res.json({ data: stats });
+});
+
+app.get("/api/stats/promotion-logs", (req, res) => {
+  const { activityId, limit } = req.query;
+
+  let sql = `SELECT pl.*, a.title as activity_title,
+             u.nickname as user_nickname, u.username as user_username,
+             cu.nickname as cancelled_user_nickname
+             FROM promotion_logs pl
+             LEFT JOIN activities a ON pl.activity_id = a.id
+             LEFT JOIN users u ON pl.user_id = u.id
+             LEFT JOIN users cu ON pl.cancelled_user_id = cu.id
+             WHERE 1=1`;
+  const params = [];
+
+  if (activityId) {
+    sql += " AND pl.activity_id = ?";
+    params.push(activityId);
+  }
+
+  sql += " ORDER BY pl.created_at DESC";
+
+  if (limit) {
+    sql += " LIMIT ?";
+    params.push(parseInt(limit));
+  }
+
+  const logs = db.prepare(sql).all(...params);
+  res.json({ data: logs });
 });
 
 app.post("/api/admin/login", (req, res) => {
