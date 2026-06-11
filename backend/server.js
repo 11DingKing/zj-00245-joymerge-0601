@@ -230,6 +230,16 @@ app.post("/api/users", (req, res) => {
 app.post("/api/participations", (req, res) => {
   const { user_id, activity_id, content, images } = req.body;
 
+  const activity = db
+    .prepare("SELECT status FROM activities WHERE id = ?")
+    .get(activity_id);
+  if (!activity) {
+    return res.status(404).json({ error: "活动不存在" });
+  }
+  if (activity.status === "ended") {
+    return res.status(400).json({ error: "活动已收官，无法报名" });
+  }
+
   const existing = db
     .prepare(
       "SELECT * FROM participations WHERE user_id = ? AND activity_id = ?",
@@ -327,6 +337,8 @@ app.put("/api/participations/:id/review", (req, res) => {
   }
 
   const tx = db.transaction(() => {
+    const wasPending = participation.status === "pending";
+
     db.prepare(
       `
       UPDATE participations 
@@ -335,7 +347,7 @@ app.put("/api/participations/:id/review", (req, res) => {
     `,
     ).run(status, points_awarded || 0, review_note || "", req.params.id);
 
-    if (status === "approved" && points_awarded > 0) {
+    if (wasPending && status === "approved" && points_awarded > 0) {
       db.prepare("UPDATE users SET points = points + ? WHERE id = ?").run(
         points_awarded,
         participation.user_id,
@@ -351,6 +363,23 @@ app.put("/api/participations/:id/review", (req, res) => {
 app.put("/api/participations/:id/submit", (req, res) => {
   const { content, images } = req.body;
 
+  const participation = db
+    .prepare(
+      `
+    SELECT p.*, a.status as activity_status
+    FROM participations p
+    LEFT JOIN activities a ON p.activity_id = a.id
+    WHERE p.id = ?
+  `,
+    )
+    .get(req.params.id);
+  if (!participation) {
+    return res.status(404).json({ error: "参与记录不存在" });
+  }
+  if (participation.activity_status === "ended") {
+    return res.status(400).json({ error: "活动已收官，无法提交作品" });
+  }
+
   db.prepare(
     `
     UPDATE participations 
@@ -364,6 +393,23 @@ app.put("/api/participations/:id/submit", (req, res) => {
 
 app.post("/api/checkins", (req, res) => {
   const { user_id, checkpoint_id, participation_id } = req.body;
+
+  const checkpoint = db
+    .prepare(
+      `
+    SELECT cp.*, a.status as activity_status
+    FROM checkpoints cp
+    LEFT JOIN activities a ON cp.activity_id = a.id
+    WHERE cp.id = ?
+  `,
+    )
+    .get(checkpoint_id);
+  if (!checkpoint) {
+    return res.status(404).json({ error: "打卡点不存在" });
+  }
+  if (checkpoint.activity_status === "ended") {
+    return res.status(400).json({ error: "活动已收官，无法打卡" });
+  }
 
   const existing = db
     .prepare(

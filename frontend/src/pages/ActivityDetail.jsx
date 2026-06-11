@@ -77,6 +77,10 @@ function ActivityDetail({ currentUser, onUserUpdate }) {
       alert("请先登录");
       return;
     }
+    if (activity.status === "ended") {
+      alert("活动已收官，无法打卡");
+      return;
+    }
     try {
       await checkinsAPI.create({
         user_id: currentUser.id,
@@ -91,6 +95,11 @@ function ActivityDetail({ currentUser, onUserUpdate }) {
   };
 
   const handleSubmit = async () => {
+    if (activity.status === "ended") {
+      alert("活动已收官，无法提交作品");
+      setShowSubmitModal(false);
+      return;
+    }
     if (!submitContent.trim()) {
       alert("请输入内容");
       return;
@@ -104,7 +113,7 @@ function ActivityDetail({ currentUser, onUserUpdate }) {
       setShowSubmitModal(false);
       loadParticipation();
     } catch (err) {
-      alert("提交失败");
+      alert(err.response?.data?.error || "提交失败");
     }
   };
 

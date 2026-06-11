@@ -6,6 +6,7 @@ function Reviews() {
   const [activeTab, setActiveTab] = useState("pending");
   const [showModal, setShowModal] = useState(false);
   const [selectedRecord, setSelectedRecord] = useState(null);
+  const [isReviewing, setIsReviewing] = useState(false);
   const [reviewForm, setReviewForm] = useState({
     status: "approved",
     points_awarded: 0,
@@ -43,13 +44,17 @@ function Reviews() {
   };
 
   const handleReview = async () => {
+    if (isReviewing) return;
+    setIsReviewing(true);
     try {
       await participationsAPI.review(selectedRecord.id, reviewForm);
       alert("审核成功");
       setShowModal(false);
       loadParticipations();
     } catch (err) {
-      alert("审核失败");
+      alert(err.response?.data?.error || "审核失败");
+    } finally {
+      setIsReviewing(false);
     }
   };
 
@@ -246,11 +251,16 @@ function Reviews() {
               <button
                 className="btn btn-secondary"
                 onClick={() => setShowModal(false)}
+                disabled={isReviewing}
               >
                 取消
               </button>
-              <button className="btn btn-primary" onClick={handleReview}>
-                确认审核
+              <button
+                className="btn btn-primary"
+                onClick={handleReview}
+                disabled={isReviewing}
+              >
+                {isReviewing ? "审核中..." : "确认审核"}
               </button>
             </div>
           </div>
