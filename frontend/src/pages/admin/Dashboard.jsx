@@ -60,6 +60,22 @@ function Dashboard() {
           <div className="stats-value">{overview.totalParticipations || 0}</div>
           <div className="stats-label">累计参与人次</div>
         </div>
+        <div className="stats-card" style={{ borderLeftColor: '#8b5cf6' }}>
+          <div className="stats-value" style={{ color: '#8b5cf6' }}>{overview.totalCouponsIssued || 0}</div>
+          <div className="stats-label">优惠券发放</div>
+        </div>
+        <div className="stats-card" style={{ borderLeftColor: '#10b981' }}>
+          <div className="stats-value" style={{ color: '#10b981' }}>{overview.totalCouponsUsed || 0}</div>
+          <div className="stats-label">优惠券已核销</div>
+        </div>
+        <div className="stats-card" style={{ borderLeftColor: '#ef4444' }}>
+          <div className="stats-value" style={{ color: '#ef4444' }}>{overview.totalCouponsExpired || 0}</div>
+          <div className="stats-label">优惠券已过期</div>
+        </div>
+        <div className="stats-card" style={{ borderLeftColor: '#6b7280' }}>
+          <div className="stats-value" style={{ color: '#6b7280' }}>{overview.totalPoints || 0}</div>
+          <div className="stats-label">用户总积分</div>
+        </div>
       </div>
 
       <div className="dashboard-section">

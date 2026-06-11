@@ -16,6 +16,7 @@ import AdminDashboard from "./pages/admin/Dashboard";
 import AdminActivities from "./pages/admin/Activities";
 import AdminReviews from "./pages/admin/Reviews";
 import AdminRewards from "./pages/admin/Rewards";
+import AdminCoupons from "./pages/admin/Coupons";
 
 function App() {
   const [currentUser, setCurrentUser] = useState(null);
@@ -108,6 +109,18 @@ function App() {
               admin ? (
                 <AdminLayout admin={admin} onLogout={handleAdminLogout}>
                   <AdminRewards />
+                </AdminLayout>
+              ) : (
+                <AdminLogin onLogin={handleAdminLogin} />
+              )
+            }
+          />
+          <Route
+            path="/admin/coupons"
+            element={
+              admin ? (
+                <AdminLayout admin={admin} onLogout={handleAdminLogout}>
+                  <AdminCoupons />
                 </AdminLayout>
               ) : (
                 <AdminLogin onLogin={handleAdminLogin} />
@@ -232,16 +245,13 @@ function App() {
               <button
                 className="btn btn-primary btn-sm"
                 onClick={() => {
-                  const username = prompt("请输入用户名：");
-                  if (username) {
-                    handleLogin({
-                      id: Date.now(),
-                      username,
-                      nickname: username,
-                      avatar: `https://api.dicebear.com/7.x/avataaars/svg?seed=${username}`,
-                      points: 0,
-                    });
-                  }
+                  handleLogin({
+                    id: 1,
+                    username: "traveler001",
+                    nickname: "行走的风景",
+                    avatar: "https://api.dicebear.com/7.x/avataaars/svg?seed=1",
+                    points: 850,
+                  });
                 }}
               >
                 登录/注册
@@ -416,6 +426,14 @@ function AdminLayout({ children, admin, onLogout }) {
             }
           >
             🎁 奖励管理
+          </Link>
+          <Link
+            to="/admin/coupons"
+            className={
+              location.pathname.startsWith("/admin/coupons") ? "active" : ""
+            }
+          >
+            🎟️ 优惠券管理
           </Link>
         </nav>
       </aside>

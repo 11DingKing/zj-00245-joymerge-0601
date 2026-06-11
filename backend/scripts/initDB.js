@@ -74,7 +74,24 @@ db.exec(`
     total_quantity INTEGER NOT NULL,
     remaining_quantity INTEGER NOT NULL,
     status TEXT DEFAULT 'active',
+    valid_days INTEGER DEFAULT 30,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+  );
+
+  CREATE TABLE IF NOT EXISTS coupons (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL,
+    reward_id INTEGER NOT NULL,
+    redemption_id INTEGER NOT NULL,
+    coupon_code TEXT UNIQUE NOT NULL,
+    status TEXT DEFAULT 'pending',
+    expire_date DATE NOT NULL,
+    used_at DATETIME,
+    verify_note TEXT,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (user_id) REFERENCES users(id),
+    FOREIGN KEY (reward_id) REFERENCES rewards(id),
+    FOREIGN KEY (redemption_id) REFERENCES redemptions(id)
   );
 
   CREATE TABLE IF NOT EXISTS redemptions (
@@ -129,7 +146,10 @@ const insertUser = db.prepare(
   "INSERT OR IGNORE INTO users (username, nickname, avatar, points) VALUES (?, ?, ?, ?)",
 );
 const insertReward = db.prepare(
-  "INSERT OR IGNORE INTO rewards (name, type, description, image_url, points_cost, total_quantity, remaining_quantity, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+  "INSERT OR IGNORE INTO rewards (name, type, description, image_url, points_cost, total_quantity, remaining_quantity, status, valid_days) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+);
+const insertCoupon = db.prepare(
+  "INSERT OR IGNORE INTO coupons (user_id, reward_id, redemption_id, coupon_code, status, expire_date) VALUES (?, ?, ?, ?, ?, ?)",
 );
 const insertAdmin = db.prepare(
   "INSERT OR IGNORE INTO admins (username, password) VALUES (?, ?)",
@@ -140,9 +160,13 @@ const insertCheckpoint = db.prepare(
 const insertParticipation = db.prepare(
   "INSERT INTO participations (user_id, activity_id, status, content, images, points_awarded, submitted_at, reviewed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
 );
+const insertRedemption = db.prepare(
+  "INSERT INTO redemptions (user_id, reward_id, quantity, points_spent) VALUES (?, ?, ?, ?)",
+);
 const selectCityIds = db.prepare("SELECT id FROM cities ORDER BY id");
 const selectUserIds = db.prepare("SELECT id FROM users ORDER BY id");
 const selectActivityIds = db.prepare("SELECT id FROM activities ORDER BY id");
+const selectRewardIds = db.prepare("SELECT id FROM rewards ORDER BY id");
 
 const cities = [
   {
@@ -292,8 +316,9 @@ const rewards = [
       "https://images.unsplash.com/photo-1474487548417-781cb71495f3?w=400",
     points_cost: 200,
     total_quantity: 100,
-    remaining_quantity: 100,
+    remaining_quantity: 97,
     status: "active",
+    valid_days: 30,
   },
   {
     name: "高铁票100元优惠券",
@@ -303,8 +328,9 @@ const rewards = [
       "https://images.unsplash.com/photo-1558618666-fcd25c85cd64?w=400",
     points_cost: 500,
     total_quantity: 50,
-    remaining_quantity: 50,
+    remaining_quantity: 48,
     status: "active",
+    valid_days: 60,
   },
   {
     name: "铁旅融合文创纪念章",
@@ -316,6 +342,7 @@ const rewards = [
     total_quantity: 200,
     remaining_quantity: 200,
     status: "active",
+    valid_days: 0,
   },
   {
     name: "乐游中国主题帆布袋",
@@ -327,6 +354,7 @@ const rewards = [
     total_quantity: 300,
     remaining_quantity: 300,
     status: "active",
+    valid_days: 0,
   },
   {
     name: "城市纪念明信片套装",
@@ -338,6 +366,7 @@ const rewards = [
     total_quantity: 500,
     remaining_quantity: 500,
     status: "active",
+    valid_days: 0,
   },
 ];
 
@@ -421,6 +450,7 @@ try {
         reward.total_quantity,
         reward.remaining_quantity,
         reward.status,
+        reward.valid_days,
       );
     });
     console.log(`已创建 ${rewards.length} 个奖励商品`);
@@ -526,6 +556,76 @@ try {
       );
     });
     console.log(`已创建 ${sampleParticipations.length} 条参与记录`);
+
+    const rewardIds = selectRewardIds.all().map((r) => r.id);
+
+    const sampleRedemptions = [
+      { userId: userIds[0], rewardId: rewardIds[0], qty: 1, points: 200 },
+      { userId: userIds[1], rewardId: rewardIds[0], qty: 1, points: 200 },
+      { userId: userIds[2], rewardId: rewardIds[1], qty: 1, points: 500 },
+      { userId: userIds[0], rewardId: rewardIds[1], qty: 1, points: 500 },
+      { userId: userIds[3], rewardId: rewardIds[0], qty: 1, points: 200 },
+    ];
+
+    const addDays = (dateStr, days) => {
+      const d = new Date(dateStr);
+      d.setDate(d.getDate() + days);
+      return d.toISOString().split("T")[0];
+    };
+
+    const sampleCoupons = [
+      {
+        userId: userIds[0],
+        rewardId: rewardIds[0],
+        code: "TL20260601001",
+        status: "pending",
+        expireDate: addDays("2026-06-01", 30),
+      },
+      {
+        userId: userIds[1],
+        rewardId: rewardIds[0],
+        code: "TL20260515001",
+        status: "used",
+        expireDate: addDays("2026-05-15", 30),
+      },
+      {
+        userId: userIds[2],
+        rewardId: rewardIds[1],
+        code: "TL20260401001",
+        status: "expired",
+        expireDate: addDays("2026-04-01", 60),
+      },
+      {
+        userId: userIds[0],
+        rewardId: rewardIds[1],
+        code: "TL20260605001",
+        status: "pending",
+        expireDate: addDays("2026-06-05", 60),
+      },
+      {
+        userId: userIds[3],
+        rewardId: rewardIds[0],
+        code: "TL20260520001",
+        status: "pending",
+        expireDate: addDays("2026-05-20", 30),
+      },
+    ];
+
+    sampleRedemptions.forEach((r, idx) => {
+      const info = insertRedemption.run(r.userId, r.rewardId, r.qty, r.points);
+      const coupon = sampleCoupons[idx];
+      if (coupon) {
+        insertCoupon.run(
+          coupon.userId,
+          coupon.rewardId,
+          info.lastInsertRowid,
+          coupon.code,
+          coupon.status,
+          coupon.expireDate,
+        );
+      }
+    });
+    console.log(`已创建 ${sampleRedemptions.length} 条兑换记录及对应优惠券`);
   });
 
   tx();

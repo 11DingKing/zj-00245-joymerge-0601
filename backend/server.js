@@ -490,13 +490,14 @@ app.post("/api/rewards", (req, res) => {
     points_cost,
     total_quantity,
     status,
+    valid_days,
   } = req.body;
 
   const info = db
     .prepare(
       `
-    INSERT INTO rewards (name, type, description, image_url, points_cost, total_quantity, remaining_quantity, status)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO rewards (name, type, description, image_url, points_cost, total_quantity, remaining_quantity, status, valid_days)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
   `,
     )
     .run(
@@ -508,6 +509,7 @@ app.post("/api/rewards", (req, res) => {
       total_quantity,
       total_quantity,
       status || "active",
+      type === "coupon" ? valid_days || 30 : 0,
     );
 
   res.json({ data: { id: info.lastInsertRowid } });
@@ -523,12 +525,13 @@ app.put("/api/rewards/:id", (req, res) => {
     total_quantity,
     remaining_quantity,
     status,
+    valid_days,
   } = req.body;
 
   db.prepare(
     `
     UPDATE rewards 
-    SET name = ?, type = ?, description = ?, image_url = ?, points_cost = ?, total_quantity = ?, remaining_quantity = ?, status = ?
+    SET name = ?, type = ?, description = ?, image_url = ?, points_cost = ?, total_quantity = ?, remaining_quantity = ?, status = ?, valid_days = ?
     WHERE id = ?
   `,
   ).run(
@@ -540,11 +543,26 @@ app.put("/api/rewards/:id", (req, res) => {
     total_quantity,
     remaining_quantity,
     status,
+    type === "coupon" ? valid_days || 30 : 0,
     req.params.id,
   );
 
   res.json({ data: { success: true } });
 });
+
+const generateCouponCode = () => {
+  const prefix = "TL";
+  const date = new Date().toISOString().slice(0, 10).replace(/-/g, "");
+  const random = Math.random().toString(36).substring(2, 8).toUpperCase();
+  return `${prefix}${date}${random}`;
+};
+
+const checkAndMarkExpiredCoupons = () => {
+  const today = new Date().toISOString().split("T")[0];
+  db.prepare(
+    `UPDATE coupons SET status = 'expired' WHERE status = 'pending' AND expire_date < ?`,
+  ).run(today);
+};
 
 app.post("/api/redemptions", (req, res) => {
   const { user_id, reward_id, quantity } = req.body;
@@ -589,6 +607,27 @@ app.post("/api/redemptions", (req, res) => {
       )
       .run(user_id, reward_id, qty, totalPoints);
 
+    if (reward.type === "coupon" && reward.valid_days > 0) {
+      const expireDate = new Date();
+      expireDate.setDate(expireDate.getDate() + reward.valid_days);
+      const expireStr = expireDate.toISOString().split("T")[0];
+
+      const insertCoupon = db.prepare(
+        `INSERT INTO coupons (user_id, reward_id, redemption_id, coupon_code, status, expire_date)
+         VALUES (?, ?, ?, ?, 'pending', ?)`,
+      );
+
+      for (let i = 0; i < qty; i++) {
+        insertCoupon.run(
+          user_id,
+          reward_id,
+          info.lastInsertRowid,
+          generateCouponCode(),
+          expireStr,
+        );
+      }
+    }
+
     return info.lastInsertRowid;
   });
 
@@ -619,7 +658,130 @@ app.get("/api/redemptions", (req, res) => {
   res.json({ data: redemptions });
 });
 
+app.get("/api/coupons", (req, res) => {
+  checkAndMarkExpiredCoupons();
+  const { userId, status, rewardId } = req.query;
+
+  let sql = `SELECT c.*, rw.name as reward_name, rw.description as reward_description, rw.points_cost,
+             u.nickname as user_nickname, u.username as user_username
+             FROM coupons c
+             LEFT JOIN rewards rw ON c.reward_id = rw.id
+             LEFT JOIN users u ON c.user_id = u.id
+             WHERE 1=1`;
+  const params = [];
+
+  if (userId) {
+    sql += " AND c.user_id = ?";
+    params.push(userId);
+  }
+  if (status) {
+    sql += " AND c.status = ?";
+    params.push(status);
+  }
+  if (rewardId) {
+    sql += " AND c.reward_id = ?";
+    params.push(rewardId);
+  }
+
+  sql += " ORDER BY c.created_at DESC";
+
+  const coupons = db.prepare(sql).all(...params);
+  res.json({ data: coupons });
+});
+
+app.get("/api/coupons/:id", (req, res) => {
+  checkAndMarkExpiredCoupons();
+  const coupon = db
+    .prepare(
+      `
+    SELECT c.*, rw.name as reward_name, rw.description as reward_description, rw.points_cost,
+           u.nickname as user_nickname, u.username as user_username
+    FROM coupons c
+    LEFT JOIN rewards rw ON c.reward_id = rw.id
+    LEFT JOIN users u ON c.user_id = u.id
+    WHERE c.id = ?
+  `,
+    )
+    .get(req.params.id);
+
+  if (!coupon) {
+    return res.status(404).json({ error: "优惠券不存在" });
+  }
+
+  res.json({ data: coupon });
+});
+
+app.put("/api/coupons/:id/verify", (req, res) => {
+  checkAndMarkExpiredCoupons();
+  const { verify_note } = req.body;
+
+  const coupon = db
+    .prepare("SELECT * FROM coupons WHERE id = ?")
+    .get(req.params.id);
+  if (!coupon) {
+    return res.status(404).json({ error: "优惠券不存在" });
+  }
+  if (coupon.status === "used") {
+    return res.status(400).json({ error: "优惠券已使用" });
+  }
+  if (coupon.status === "expired") {
+    return res.status(400).json({ error: "优惠券已过期" });
+  }
+
+  db.prepare(
+    `UPDATE coupons SET status = 'used', used_at = CURRENT_TIMESTAMP, verify_note = ? WHERE id = ?`,
+  ).run(verify_note || "", req.params.id);
+
+  res.json({ data: { success: true } });
+});
+
+app.get("/api/stats/coupons", (req, res) => {
+  checkAndMarkExpiredCoupons();
+
+  const totalIssued = db
+    .prepare("SELECT COUNT(*) as count FROM coupons")
+    .get().count;
+  const totalUsed = db
+    .prepare("SELECT COUNT(*) as count FROM coupons WHERE status = 'used'")
+    .get().count;
+  const totalExpired = db
+    .prepare("SELECT COUNT(*) as count FROM coupons WHERE status = 'expired'")
+    .get().count;
+  const totalPending = db
+    .prepare("SELECT COUNT(*) as count FROM coupons WHERE status = 'pending'")
+    .get().count;
+
+  const byReward = db
+    .prepare(
+      `
+    SELECT rw.id, rw.name, rw.points_cost,
+           COUNT(c.id) as issued_count,
+           SUM(CASE WHEN c.status = 'used' THEN 1 ELSE 0 END) as used_count,
+           SUM(CASE WHEN c.status = 'expired' THEN 1 ELSE 0 END) as expired_count,
+           SUM(CASE WHEN c.status = 'pending' THEN 1 ELSE 0 END) as pending_count
+    FROM rewards rw
+    LEFT JOIN coupons c ON rw.id = c.reward_id
+    WHERE rw.type = 'coupon'
+    GROUP BY rw.id
+    ORDER BY issued_count DESC
+  `,
+    )
+    .all();
+
+  res.json({
+    data: {
+      totalIssued,
+      totalUsed,
+      totalExpired,
+      totalPending,
+      byReward,
+    },
+  });
+});
+
 app.get("/api/stats/overview", (req, res) => {
+  checkAndMarkExpiredCoupons();
+
   const totalUsers = db
     .prepare("SELECT COUNT(*) as count FROM users")
     .get().count;
@@ -628,7 +790,7 @@ app.get("/api/stats/overview", (req, res) => {
     .get().count;
   const totalParticipations = db
     .prepare(
-      'SELECT COUNT(*) as count FROM participations WHERE status = "approved"',
+      "SELECT COUNT(*) as count FROM participations WHERE status = 'approved'",
     )
     .get().count;
   const totalPoints =
@@ -636,8 +798,18 @@ app.get("/api/stats/overview", (req, res) => {
 
   const ongoingActivities = db
     .prepare(
-      'SELECT COUNT(*) as count FROM activities WHERE status = "ongoing"',
+      "SELECT COUNT(*) as count FROM activities WHERE status = 'ongoing'",
     )
+    .get().count;
+
+  const totalCouponsIssued = db
+    .prepare("SELECT COUNT(*) as count FROM coupons")
+    .get().count;
+  const totalCouponsUsed = db
+    .prepare("SELECT COUNT(*) as count FROM coupons WHERE status = 'used'")
+    .get().count;
+  const totalCouponsExpired = db
+    .prepare("SELECT COUNT(*) as count FROM coupons WHERE status = 'expired'")
     .get().count;
 
   res.json({
@@ -647,6 +819,9 @@ app.get("/api/stats/overview", (req, res) => {
       ongoingActivities,
       totalParticipations,
       totalPoints,
+      totalCouponsIssued,
+      totalCouponsUsed,
+      totalCouponsExpired,
     },
   });
 });

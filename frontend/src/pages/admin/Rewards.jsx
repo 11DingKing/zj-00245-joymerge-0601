@@ -16,6 +16,7 @@ function Rewards() {
     total_quantity: 100,
     remaining_quantity: 100,
     status: "active",
+    valid_days: 30,
   });
 
   useEffect(() => {
@@ -56,6 +57,7 @@ function Rewards() {
       total_quantity: 100,
       remaining_quantity: 100,
       status: "active",
+      valid_days: 30,
     });
     setShowModal(true);
   };
@@ -71,6 +73,7 @@ function Rewards() {
       total_quantity: reward.total_quantity,
       remaining_quantity: reward.remaining_quantity,
       status: reward.status,
+      valid_days: reward.valid_days || 30,
     });
     setShowModal(true);
   };
@@ -142,6 +145,7 @@ function Rewards() {
                 <th>商品</th>
                 <th>类型</th>
                 <th>积分</th>
+                <th>有效期</th>
                 <th>库存</th>
                 <th>状态</th>
                 <th>操作</th>
@@ -165,6 +169,11 @@ function Rewards() {
                     </span>
                   </td>
                   <td className="points font-bold">{reward.points_cost}</td>
+                  <td>
+                    {reward.type === "coupon"
+                      ? `${reward.valid_days || 30} 天`
+                      : "-"}
+                  </td>
                   <td>
                     <div className="stock-info">
                       <span>
@@ -338,6 +347,26 @@ function Rewards() {
                     />
                   </div>
                 </div>
+
+                {formData.type === "coupon" && (
+                  <div className="form-row">
+                    <div className="form-group">
+                      <label>有效期（天）</label>
+                      <input
+                        type="number"
+                        className="form-control"
+                        value={formData.valid_days}
+                        onChange={(e) =>
+                          setFormData({
+                            ...formData,
+                            valid_days: parseInt(e.target.value) || 30,
+                          })
+                        }
+                        min="1"
+                      />
+                    </div>
+                  </div>
+                )}
 
                 <div className="form-group">
                   <label>商品图片URL</label>

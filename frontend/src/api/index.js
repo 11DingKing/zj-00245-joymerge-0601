@@ -58,10 +58,17 @@ export const redemptionsAPI = {
   create: (data) => api.post("/redemptions", data),
 };
 
+export const couponsAPI = {
+  getAll: (params) => api.get("/coupons", { params }),
+  getById: (id) => api.get(`/coupons/${id}`),
+  verify: (id, data) => api.put(`/coupons/${id}/verify`, data),
+};
+
 export const statsAPI = {
   getOverview: () => api.get("/stats/overview"),
   getByActivity: () => api.get("/stats/by-activity"),
   getByCity: () => api.get("/stats/by-city"),
+  getCoupons: () => api.get("/stats/coupons"),
 };
 
 export const adminAPI = {
