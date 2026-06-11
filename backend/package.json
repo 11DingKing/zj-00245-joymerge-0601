@@ -1,0 +1,17 @@
+{
+  "name": "tielv-backend",
+  "version": "1.0.0",
+  "description": "铁旅融合·乐游中国 后台服务",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node server.js",
+    "init-db": "node scripts/initDB.js"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "express": "^4.18.2",
+    "better-sqlite3": "^9.4.3",
+    "multer": "^1.4.5-lts.1"
+  }
+}
