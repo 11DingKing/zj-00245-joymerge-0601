@@ -1,15 +1,9 @@
 import React, { useState, useEffect } from "react";
-import { useParams, useNavigate } from "react-router-dom";
-import {
-  activitiesAPI,
-  participationsAPI,
-  checkinsAPI,
-  waitlistsAPI,
-} from "../api";
+import { useParams } from "react-router-dom";
+import { activitiesAPI, participationsAPI, checkinsAPI, waitlistsAPI } from "../api";
 
-function ActivityDetail({ currentUser, onUserUpdate }) {
+function ActivityDetail({ currentUser, _onUserUpdate }) {
   const { id } = useParams();
-  const navigate = useNavigate();
   const [activity, setActivity] = useState(null);
   const [participation, setParticipation] = useState(null);
   const [userWaitlist, setUserWaitlist] = useState(null);
@@ -256,9 +250,7 @@ function ActivityDetail({ currentUser, onUserUpdate }) {
         <span className="slot-text">
           剩余 {slot.remaining} 名 ({slot.enrolled_count}/{max})
         </span>
-        {slot.waitlist_count > 0 && (
-          <span className="slot-sub">候补 {slot.waitlist_count} 人</span>
-        )}
+        {slot.waitlist_count > 0 && <span className="slot-sub">候补 {slot.waitlist_count} 人</span>}
       </div>
     );
   };
@@ -272,8 +264,7 @@ function ActivityDetail({ currentUser, onUserUpdate }) {
   }
 
   const slot = activity.slot_stats || {};
-  const canEnroll =
-    activity.status !== "ended" && !participation && !userWaitlist;
+  const canEnroll = activity.status !== "ended" && !participation && !userWaitlist;
   const enrollBtnText = () => {
     if (activity.status === "ended") return "活动已收官";
     if (slot.is_full && slot.max_participants > 0) return "加入候补队列";
@@ -289,9 +280,7 @@ function ActivityDetail({ currentUser, onUserUpdate }) {
               <span className={`badge badge-${activity.status}`}>
                 {getStatusLabel(activity.status)}
               </span>
-              <span className={`badge badge-${activity.type}`}>
-                {getTypeLabel(activity.type)}
-              </span>
+              <span className={`badge badge-${activity.type}`}>{getTypeLabel(activity.type)}</span>
             </div>
             <h1>{activity.title}</h1>
             <p className="location">📍 {activity.city_name}</p>
@@ -304,10 +293,7 @@ function ActivityDetail({ currentUser, onUserUpdate }) {
             <div className="hero-slot">{renderSlotInfo()}</div>
           </div>
         </div>
-        <div
-          className="hero-bg"
-          style={{ backgroundImage: `url(${activity.cover_image})` }}
-        ></div>
+        <div className="hero-bg" style={{ backgroundImage: `url(${activity.cover_image})` }}></div>
       </div>
 
       <div className="container section">
@@ -320,9 +306,7 @@ function ActivityDetail({ currentUser, onUserUpdate }) {
 
             <div className="detail-card">
               <h2>参与方式</h2>
-              <div style={{ whiteSpace: "pre-line" }}>
-                {activity.participation_method}
-              </div>
+              <div style={{ whiteSpace: "pre-line" }}>{activity.participation_method}</div>
             </div>
 
             <div className="detail-card">
@@ -344,9 +328,7 @@ function ActivityDetail({ currentUser, onUserUpdate }) {
                         <div className="checkpoint-num">{idx + 1}</div>
                         <div className="checkpoint-info">
                           <h4>{cp.name}</h4>
-                          <p className="text-sm text-muted">
-                            {cp.description || "打卡站点"}
-                          </p>
+                          <p className="text-sm text-muted">{cp.description || "打卡站点"}</p>
                         </div>
                         {participation &&
                           participation.status !== "cancelled" &&
@@ -372,23 +354,15 @@ function ActivityDetail({ currentUser, onUserUpdate }) {
 
               {userWaitlist && userWaitlist.status === "waiting" && (
                 <div className="my-participation">
-                  <div
-                    className="flex-between"
-                    style={{ marginBottom: "16px" }}
-                  >
+                  <div className="flex-between" style={{ marginBottom: "16px" }}>
                     <span>当前状态</span>
                     <span className="badge badge-waiting">
                       {getWaitlistStatusLabel(userWaitlist.status)}
                     </span>
                   </div>
-                  <div
-                    className="flex-between"
-                    style={{ marginBottom: "16px" }}
-                  >
+                  <div className="flex-between" style={{ marginBottom: "16px" }}>
                     <span>候补排位</span>
-                    <span className="waitlist-position">
-                      第 {userWaitlist.queue_position} 位
-                    </span>
+                    <span className="waitlist-position">第 {userWaitlist.queue_position} 位</span>
                   </div>
                   <div
                     className="tip-box"
@@ -401,18 +375,14 @@ function ActivityDetail({ currentUser, onUserUpdate }) {
                       lineHeight: "1.6",
                     }}
                   >
-                    💡
-                    有名额释放时系统将按候补顺序自动补位，并通过站内消息通知您。
+                    💡 有名额释放时系统将按候补顺序自动补位，并通过站内消息通知您。
                   </div>
                 </div>
               )}
 
               {participation && participation.status !== "cancelled" ? (
                 <div className="my-participation">
-                  <div
-                    className="flex-between"
-                    style={{ marginBottom: "16px" }}
-                  >
+                  <div className="flex-between" style={{ marginBottom: "16px" }}>
                     <span>参与状态</span>
                     <span className={`badge badge-${participation.status}`}>
                       {getParticipationStatusLabel(participation.status)}
@@ -435,14 +405,9 @@ function ActivityDetail({ currentUser, onUserUpdate }) {
                     </div>
                   )}
                   {participation.points_awarded > 0 && (
-                    <div
-                      className="flex-between"
-                      style={{ marginBottom: "16px" }}
-                    >
+                    <div className="flex-between" style={{ marginBottom: "16px" }}>
                       <span>获得积分</span>
-                      <span className="points font-bold">
-                        +{participation.points_awarded}
-                      </span>
+                      <span className="points font-bold">+{participation.points_awarded}</span>
                     </div>
                   )}
                   {participation.review_note && (
@@ -501,16 +466,11 @@ function ActivityDetail({ currentUser, onUserUpdate }) {
                           ? "已取消报名"
                           : enrollBtnText()}
                     </button>
-                    {slot.is_full &&
-                      slot.max_participants > 0 &&
-                      activity.status !== "ended" && (
-                        <p
-                          className="text-sm text-muted"
-                          style={{ marginTop: "10px" }}
-                        >
-                          名额已满，加入候补可自动补位
-                        </p>
-                      )}
+                    {slot.is_full && slot.max_participants > 0 && activity.status !== "ended" && (
+                      <p className="text-sm text-muted" style={{ marginTop: "10px" }}>
+                        名额已满，加入候补可自动补位
+                      </p>
+                    )}
                   </div>
                 )
               )}
@@ -539,11 +499,7 @@ function ActivityDetail({ currentUser, onUserUpdate }) {
                 </div>
                 <div className="info-item">
                   <span className="info-label">名额上限</span>
-                  <span>
-                    {slot.max_participants > 0
-                      ? `${slot.max_participants} 人`
-                      : "不限"}
-                  </span>
+                  <span>{slot.max_participants > 0 ? `${slot.max_participants} 人` : "不限"}</span>
                 </div>
                 {slot.max_participants > 0 && (
                   <>
@@ -566,10 +522,7 @@ function ActivityDetail({ currentUser, onUserUpdate }) {
       </div>
 
       {showSubmitModal && (
-        <div
-          className="modal-overlay"
-          onClick={() => setShowSubmitModal(false)}
-        >
+        <div className="modal-overlay" onClick={() => setShowSubmitModal(false)}>
           <div className="modal-content" onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
               <h3 className="modal-title">
@@ -579,10 +532,7 @@ function ActivityDetail({ currentUser, onUserUpdate }) {
                     ? "提交旅居故事"
                     : "提交内容"}
               </h3>
-              <button
-                className="modal-close"
-                onClick={() => setShowSubmitModal(false)}
-              >
+              <button className="modal-close" onClick={() => setShowSubmitModal(false)}>
                 ×
               </button>
             </div>
@@ -599,10 +549,7 @@ function ActivityDetail({ currentUser, onUserUpdate }) {
               </div>
             </div>
             <div className="modal-footer">
-              <button
-                className="btn btn-secondary"
-                onClick={() => setShowSubmitModal(false)}
-              >
+              <button className="btn btn-secondary" onClick={() => setShowSubmitModal(false)}>
                 取消
               </button>
               <button className="btn btn-primary" onClick={handleSubmit}>

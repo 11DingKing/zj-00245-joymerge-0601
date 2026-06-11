@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from "react";
-import { statsAPI, activitiesAPI } from "../../api";
+import { statsAPI } from "../../api";
 
 function Dashboard() {
   const [overview, setOverview] = useState({});
@@ -139,9 +139,7 @@ function Dashboard() {
                   <tr key={item.id}>
                     <td className="font-bold">{item.title}</td>
                     <td>
-                      <span className={`badge badge-${item.type}`}>
-                        {getTypeLabel(item.type)}
-                      </span>
+                      <span className={`badge badge-${item.type}`}>{getTypeLabel(item.type)}</span>
                     </td>
                     <td>
                       <span className={`badge badge-${item.status}`}>
@@ -152,18 +150,10 @@ function Dashboard() {
                     <td>
                       <div className="slot-cell">
                         <span className="slot-count">
-                          <span
-                            className={
-                              max > 0 && enrolled >= max
-                                ? "count-full"
-                                : "count-ok"
-                            }
-                          >
+                          <span className={max > 0 && enrolled >= max ? "count-full" : "count-ok"}>
                             {enrolled}
                           </span>
-                          <span className="text-muted">
-                            / {max > 0 ? max : "不限"}
-                          </span>
+                          <span className="text-muted">/ {max > 0 ? max : "不限"}</span>
                         </span>
                         {max > 0 && (
                           <div className="progress-mini">
@@ -171,8 +161,7 @@ function Dashboard() {
                               className="progress-mini-fill"
                               style={{
                                 width: `${Math.min(100, item.fill_rate || 0)}%`,
-                                background:
-                                  enrolled >= max ? "#ef4444" : "#3b82f6",
+                                background: enrolled >= max ? "#ef4444" : "#3b82f6",
                               }}
                             />
                           </div>
@@ -182,9 +171,7 @@ function Dashboard() {
                     <td>
                       {max > 0 ? (
                         <span
-                          className={`fill-rate ${
-                            item.fill_rate >= 100 ? "rate-full" : "rate-ok"
-                          }`}
+                          className={`fill-rate ${item.fill_rate >= 100 ? "rate-full" : "rate-ok"}`}
                         >
                           {item.fill_rate || 0}%
                         </span>
@@ -194,18 +181,14 @@ function Dashboard() {
                     </td>
                     <td>
                       {item.waitlist_count > 0 ? (
-                        <span className="waitlist-count">
-                          🕐 {item.waitlist_count}
-                        </span>
+                        <span className="waitlist-count">🕐 {item.waitlist_count}</span>
                       ) : (
                         <span className="text-muted">-</span>
                       )}
                     </td>
                     <td>
                       {item.promotion_log_count > 0 ? (
-                        <span className="promoted-count">
-                          ✅ {item.promotion_log_count}
-                        </span>
+                        <span className="promoted-count">✅ {item.promotion_log_count}</span>
                       ) : (
                         <span className="text-muted">-</span>
                       )}
@@ -240,9 +223,7 @@ function Dashboard() {
                     </div>
                   </div>
                   {city.waitlist_count > 0 && (
-                    <div className="city-waitlist">
-                      🕐 候补 {city.waitlist_count} 人
-                    </div>
+                    <div className="city-waitlist">🕐 候补 {city.waitlist_count} 人</div>
                   )}
                 </div>
               </div>
@@ -261,9 +242,7 @@ function Dashboard() {
                   </div>
                   <div className="promotion-info">
                     <div className="promotion-title">
-                      <strong>
-                        {log.user_nickname || `用户${log.user_id}`}
-                      </strong>
+                      <strong>{log.user_nickname || `用户${log.user_id}`}</strong>
                       <span className="promotion-action">
                         从候补第 {log.promoted_from_position} 位补位成功
                       </span>
@@ -272,10 +251,7 @@ function Dashboard() {
                       活动：{log.activity_title}
                       {log.cancelled_user_nickname &&
                         ` · 原报名 ${log.cancelled_user_nickname} 取消`}
-                      <span className="promotion-time">
-                        {" "}
-                        · {log.created_at}
-                      </span>
+                      <span className="promotion-time"> · {log.created_at}</span>
                     </div>
                   </div>
                 </div>

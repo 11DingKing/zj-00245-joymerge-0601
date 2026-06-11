@@ -2,7 +2,7 @@ import React, { useState, useEffect } from "react";
 import { Link } from "react-router-dom";
 import { activitiesAPI, citiesAPI, rewardsAPI } from "../api";
 
-function Home({ currentUser }) {
+function Home({ _currentUser }) {
   const [activities, setActivities] = useState([]);
   const [cities, setCities] = useState([]);
   const [rewards, setRewards] = useState([]);
@@ -71,11 +71,7 @@ function Home({ currentUser }) {
         </div>
         <div className="grid grid-3">
           {activities.map((activity) => (
-            <Link
-              key={activity.id}
-              to={`/activities/${activity.id}`}
-              className="card"
-            >
+            <Link key={activity.id} to={`/activities/${activity.id}`} className="card">
               <img src={activity.cover_image} alt={activity.title} />
               <div className="card-body">
                 <div className="flex-between" style={{ marginBottom: "10px" }}>
@@ -89,12 +85,8 @@ function Home({ currentUser }) {
                 <h3 className="card-title">{activity.title}</h3>
                 <p className="card-desc">{activity.description}</p>
                 <div className="flex-between">
-                  <span className="text-sm text-muted">
-                    📍 {activity.city_name}
-                  </span>
-                  <span className="points">
-                    🏆 {activity.reward_points} 积分
-                  </span>
+                  <span className="text-sm text-muted">📍 {activity.city_name}</span>
+                  <span className="points">🏆 {activity.reward_points} 积分</span>
                 </div>
               </div>
             </Link>
@@ -105,16 +97,10 @@ function Home({ currentUser }) {
       <section className="section" style={{ background: "#f0f9ff" }}>
         <div className="container">
           <h2 className="section-title text-center">沿线城市</h2>
-          <p
-            className="text-center text-muted"
-            style={{ marginBottom: "32px" }}
-          >
+          <p className="text-center text-muted" style={{ marginBottom: "32px" }}>
             沿着铁路线，探索中国最美城市
           </p>
-          <div
-            className="grid grid-5"
-            style={{ gridTemplateColumns: "repeat(5, 1fr)" }}
-          >
+          <div className="grid grid-5" style={{ gridTemplateColumns: "repeat(5, 1fr)" }}>
             {cities.map((city) => (
               <div key={city.id} className="city-card">
                 <img src={city.image_url} alt={city.name} />
@@ -145,9 +131,7 @@ function Home({ currentUser }) {
                 <p className="card-desc">{reward.description}</p>
                 <div className="flex-between">
                   <span className="points">🎫 {reward.points_cost} 积分</span>
-                  <span className="text-sm text-muted">
-                    剩余 {reward.remaining_quantity}
-                  </span>
+                  <span className="text-sm text-muted">剩余 {reward.remaining_quantity}</span>
                 </div>
               </div>
             </div>

@@ -20,9 +20,7 @@ const runMigrations = () => {
     .all()
     .map((c) => c.name);
   if (!columns.includes("max_participants")) {
-    db.exec(
-      "ALTER TABLE activities ADD COLUMN max_participants INTEGER DEFAULT 0",
-    );
+    db.exec("ALTER TABLE activities ADD COLUMN max_participants INTEGER DEFAULT 0");
     console.log("✓ 已添加 activities.max_participants 列");
   }
 
@@ -71,9 +69,7 @@ const getActivitySlotStats = (activityId) => {
     .get(activityId).count;
 
   const waitlistCount = db
-    .prepare(
-      "SELECT COUNT(*) as count FROM waitlists WHERE activity_id = ? AND status = 'waiting'",
-    )
+    .prepare("SELECT COUNT(*) as count FROM waitlists WHERE activity_id = ? AND status = 'waiting'")
     .get(activityId).count;
 
   const promotedCount = db
@@ -96,7 +92,7 @@ const getActivitySlotStats = (activityId) => {
   };
 };
 
-const getUserWaitlistInfo = (activityId, userId) => {
+const _getUserWaitlistInfo = (activityId, userId) => {
   if (!userId) return null;
   const wl = db
     .prepare(
@@ -121,9 +117,7 @@ const recomputeWaitlistPositions = (activityId) => {
       "SELECT id FROM waitlists WHERE activity_id = ? AND status = 'waiting' ORDER BY id ASC",
     )
     .all(activityId);
-  const updateStmt = db.prepare(
-    "UPDATE waitlists SET queue_position = ? WHERE id = ?",
-  );
+  const updateStmt = db.prepare("UPDATE waitlists SET queue_position = ? WHERE id = ?");
   waiting.forEach((w, idx) => updateStmt.run(idx + 1, w.id));
 };
 
@@ -185,9 +179,7 @@ app.get("/api/activities/:id", (req, res) => {
   }
 
   const checkpoints = db
-    .prepare(
-      "SELECT * FROM checkpoints WHERE activity_id = ? ORDER BY sort_order",
-    )
+    .prepare("SELECT * FROM checkpoints WHERE activity_id = ? ORDER BY sort_order")
     .all(req.params.id);
 
   const slotStats = getActivitySlotStats(req.params.id);
@@ -239,13 +231,7 @@ app.post("/api/activities", (req, res) => {
       "INSERT INTO checkpoints (activity_id, name, description, image_url, sort_order) VALUES (?, ?, ?, ?, ?)",
     );
     checkpoints.forEach((cp, idx) => {
-      insertCp.run(
-        info.lastInsertRowid,
-        cp.name,
-        cp.description || "",
-        cp.image_url || "",
-        idx,
-      );
+      insertCp.run(info.lastInsertRowid, cp.name, cp.description || "", cp.image_url || "", idx);
     });
   }
 
@@ -269,9 +255,7 @@ app.put("/api/activities/:id", (req, res) => {
   } = req.body;
 
   const tx = db.transaction(() => {
-    const oldActivity = db
-      .prepare("SELECT status FROM activities WHERE id = ?")
-      .get(req.params.id);
+    const oldActivity = db.prepare("SELECT status FROM activities WHERE id = ?").get(req.params.id);
 
     db.prepare(
       `
@@ -315,27 +299,21 @@ app.delete("/api/activities/:id", (req, res) => {
 
 app.get("/api/checkpoints/:activityId", (req, res) => {
   const checkpoints = db
-    .prepare(
-      "SELECT * FROM checkpoints WHERE activity_id = ? ORDER BY sort_order",
-    )
+    .prepare("SELECT * FROM checkpoints WHERE activity_id = ? ORDER BY sort_order")
     .all(req.params.activityId);
   res.json({ data: checkpoints });
 });
 
 app.get("/api/users", (req, res) => {
   const users = db
-    .prepare(
-      "SELECT id, username, nickname, avatar, points, created_at FROM users ORDER BY id",
-    )
+    .prepare("SELECT id, username, nickname, avatar, points, created_at FROM users ORDER BY id")
     .all();
   res.json({ data: users });
 });
 
 app.get("/api/users/:id", (req, res) => {
   const user = db
-    .prepare(
-      "SELECT id, username, nickname, avatar, points, created_at FROM users WHERE id = ?",
-    )
+    .prepare("SELECT id, username, nickname, avatar, points, created_at FROM users WHERE id = ?")
     .get(req.params.id);
   if (!user) {
     return res.status(404).json({ error: "用户不存在" });
@@ -347,18 +325,14 @@ app.post("/api/users", (req, res) => {
   const { username, nickname } = req.body;
   try {
     const info = db
-      .prepare(
-        "INSERT INTO users (username, nickname, avatar) VALUES (?, ?, ?)",
-      )
+      .prepare("INSERT INTO users (username, nickname, avatar) VALUES (?, ?, ?)")
       .run(
         username,
         nickname || username,
         `https://api.dicebear.com/7.x/avataaars/svg?seed=${Date.now()}`,
       );
     const user = db
-      .prepare(
-        "SELECT id, username, nickname, avatar, points FROM users WHERE id = ?",
-      )
+      .prepare("SELECT id, username, nickname, avatar, points FROM users WHERE id = ?")
       .get(info.lastInsertRowid);
     res.json({ data: user });
   } catch (err) {
@@ -389,9 +363,7 @@ app.post("/api/participations", (req, res) => {
   }
 
   const existingWaitlist = db
-    .prepare(
-      "SELECT * FROM waitlists WHERE user_id = ? AND activity_id = ? AND status = 'waiting'",
-    )
+    .prepare("SELECT * FROM waitlists WHERE user_id = ? AND activity_id = ? AND status = 'waiting'")
     .get(user_id, activity_id);
   if (existingWaitlist) {
     return res.status(400).json({ error: "您已在候补队列中" });
@@ -443,9 +415,7 @@ app.post("/api/participations", (req, res) => {
 });
 
 app.delete("/api/participations/:id/cancel", (req, res) => {
-  const participation = db
-    .prepare("SELECT * FROM participations WHERE id = ?")
-    .get(req.params.id);
+  const participation = db.prepare("SELECT * FROM participations WHERE id = ?").get(req.params.id);
   if (!participation) {
     return res.status(404).json({ error: "报名记录不存在" });
   }
@@ -455,15 +425,9 @@ app.delete("/api/participations/:id/cancel", (req, res) => {
     .get(participation.activity_id);
 
   const tx = db.transaction(() => {
-    db.prepare(
-      "UPDATE participations SET status = 'cancelled' WHERE id = ?",
-    ).run(req.params.id);
+    db.prepare("UPDATE participations SET status = 'cancelled' WHERE id = ?").run(req.params.id);
 
-    if (
-      activity &&
-      activity.status !== "ended" &&
-      activity.max_participants > 0
-    ) {
+    if (activity && activity.status !== "ended" && activity.max_participants > 0) {
       const next = db
         .prepare(
           "SELECT * FROM waitlists WHERE activity_id = ? AND status = 'waiting' ORDER BY id ASC LIMIT 1",
@@ -662,9 +626,7 @@ app.get("/api/participations/:id", (req, res) => {
 app.put("/api/participations/:id/review", (req, res) => {
   const { status, points_awarded, review_note } = req.body;
 
-  const participation = db
-    .prepare("SELECT * FROM participations WHERE id = ?")
-    .get(req.params.id);
+  const participation = db.prepare("SELECT * FROM participations WHERE id = ?").get(req.params.id);
   if (!participation) {
     return res.status(404).json({ error: "记录不存在" });
   }
@@ -745,9 +707,7 @@ app.post("/api/checkins", (req, res) => {
   }
 
   const existing = db
-    .prepare(
-      "SELECT * FROM user_checkins WHERE user_id = ? AND checkpoint_id = ?",
-    )
+    .prepare("SELECT * FROM user_checkins WHERE user_id = ? AND checkpoint_id = ?")
     .get(user_id, checkpoint_id);
   if (existing) {
     return res.status(400).json({ error: "该打卡点已打卡" });
@@ -805,9 +765,7 @@ app.get("/api/rewards", (req, res) => {
 });
 
 app.get("/api/rewards/:id", (req, res) => {
-  const reward = db
-    .prepare("SELECT * FROM rewards WHERE id = ?")
-    .get(req.params.id);
+  const reward = db.prepare("SELECT * FROM rewards WHERE id = ?").get(req.params.id);
   if (!reward) {
     return res.status(404).json({ error: "奖励不存在" });
   }
@@ -815,16 +773,8 @@ app.get("/api/rewards/:id", (req, res) => {
 });
 
 app.post("/api/rewards", (req, res) => {
-  const {
-    name,
-    type,
-    description,
-    image_url,
-    points_cost,
-    total_quantity,
-    status,
-    valid_days,
-  } = req.body;
+  const { name, type, description, image_url, points_cost, total_quantity, status, valid_days } =
+    req.body;
 
   const info = db
     .prepare(
@@ -906,9 +856,7 @@ app.post("/api/redemptions", (req, res) => {
     return res.status(404).json({ error: "用户不存在" });
   }
 
-  const reward = db
-    .prepare("SELECT * FROM rewards WHERE id = ?")
-    .get(reward_id);
+  const reward = db.prepare("SELECT * FROM rewards WHERE id = ?").get(reward_id);
   if (!reward) {
     return res.status(404).json({ error: "奖励不存在" });
   }
@@ -923,13 +871,11 @@ app.post("/api/redemptions", (req, res) => {
   }
 
   const tx = db.transaction(() => {
-    db.prepare("UPDATE users SET points = points - ? WHERE id = ?").run(
-      totalPoints,
-      user_id,
+    db.prepare("UPDATE users SET points = points - ? WHERE id = ?").run(totalPoints, user_id);
+    db.prepare("UPDATE rewards SET remaining_quantity = remaining_quantity - ? WHERE id = ?").run(
+      qty,
+      reward_id,
     );
-    db.prepare(
-      "UPDATE rewards SET remaining_quantity = remaining_quantity - ? WHERE id = ?",
-    ).run(qty, reward_id);
 
     const info = db
       .prepare(
@@ -951,13 +897,7 @@ app.post("/api/redemptions", (req, res) => {
       );
 
       for (let i = 0; i < qty; i++) {
-        insertCoupon.run(
-          user_id,
-          reward_id,
-          info.lastInsertRowid,
-          generateCouponCode(),
-          expireStr,
-        );
+        insertCoupon.run(user_id, reward_id, info.lastInsertRowid, generateCouponCode(), expireStr);
       }
     }
 
@@ -1048,9 +988,7 @@ app.put("/api/coupons/:id/verify", (req, res) => {
   checkAndMarkExpiredCoupons();
   const { verify_note } = req.body;
 
-  const coupon = db
-    .prepare("SELECT * FROM coupons WHERE id = ?")
-    .get(req.params.id);
+  const coupon = db.prepare("SELECT * FROM coupons WHERE id = ?").get(req.params.id);
   if (!coupon) {
     return res.status(404).json({ error: "优惠券不存在" });
   }
@@ -1071,9 +1009,7 @@ app.put("/api/coupons/:id/verify", (req, res) => {
 app.get("/api/stats/coupons", (req, res) => {
   checkAndMarkExpiredCoupons();
 
-  const totalIssued = db
-    .prepare("SELECT COUNT(*) as count FROM coupons")
-    .get().count;
+  const totalIssued = db.prepare("SELECT COUNT(*) as count FROM coupons").get().count;
   const totalUsed = db
     .prepare("SELECT COUNT(*) as count FROM coupons WHERE status = 'used'")
     .get().count;
@@ -1115,34 +1051,21 @@ app.get("/api/stats/coupons", (req, res) => {
 app.get("/api/stats/overview", (req, res) => {
   checkAndMarkExpiredCoupons();
 
-  const totalUsers = db
-    .prepare("SELECT COUNT(*) as count FROM users")
-    .get().count;
-  const totalActivities = db
-    .prepare("SELECT COUNT(*) as count FROM activities")
-    .get().count;
+  const totalUsers = db.prepare("SELECT COUNT(*) as count FROM users").get().count;
+  const totalActivities = db.prepare("SELECT COUNT(*) as count FROM activities").get().count;
   const totalParticipations = db
-    .prepare(
-      "SELECT COUNT(*) as count FROM participations WHERE status = 'approved'",
-    )
+    .prepare("SELECT COUNT(*) as count FROM participations WHERE status = 'approved'")
     .get().count;
   const totalEnrolled = db
-    .prepare(
-      "SELECT COUNT(*) as count FROM participations WHERE status != 'cancelled'",
-    )
+    .prepare("SELECT COUNT(*) as count FROM participations WHERE status != 'cancelled'")
     .get().count;
-  const totalPoints =
-    db.prepare("SELECT SUM(points) as total FROM users").get().total || 0;
+  const totalPoints = db.prepare("SELECT SUM(points) as total FROM users").get().total || 0;
 
   const ongoingActivities = db
-    .prepare(
-      "SELECT COUNT(*) as count FROM activities WHERE status = 'ongoing'",
-    )
+    .prepare("SELECT COUNT(*) as count FROM activities WHERE status = 'ongoing'")
     .get().count;
 
-  const totalCouponsIssued = db
-    .prepare("SELECT COUNT(*) as count FROM coupons")
-    .get().count;
+  const totalCouponsIssued = db.prepare("SELECT COUNT(*) as count FROM coupons").get().count;
   const totalCouponsUsed = db
     .prepare("SELECT COUNT(*) as count FROM coupons WHERE status = 'used'")
     .get().count;
@@ -1153,18 +1076,12 @@ app.get("/api/stats/overview", (req, res) => {
   const totalWaitlist = db
     .prepare("SELECT COUNT(*) as count FROM waitlists WHERE status = 'waiting'")
     .get().count;
-  const totalPromoted = db
-    .prepare("SELECT COUNT(*) as count FROM promotion_logs")
-    .get().count;
+  const totalPromoted = db.prepare("SELECT COUNT(*) as count FROM promotion_logs").get().count;
   const totalCancelled = db
-    .prepare(
-      "SELECT COUNT(*) as count FROM participations WHERE status = 'cancelled'",
-    )
+    .prepare("SELECT COUNT(*) as count FROM participations WHERE status = 'cancelled'")
     .get().count;
   const activitiesWithLimit = db
-    .prepare(
-      "SELECT COUNT(*) as count FROM activities WHERE max_participants > 0",
-    )
+    .prepare("SELECT COUNT(*) as count FROM activities WHERE max_participants > 0")
     .get().count;
 
   res.json({
@@ -1279,9 +1196,7 @@ app.post("/api/admin/login", (req, res) => {
   const { username, password } = req.body;
 
   const admin = db
-    .prepare(
-      "SELECT id, username FROM admins WHERE username = ? AND password = ?",
-    )
+    .prepare("SELECT id, username FROM admins WHERE username = ? AND password = ?")
     .get(username, password);
 
   if (!admin) {

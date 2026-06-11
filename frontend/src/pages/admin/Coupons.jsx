@@ -205,9 +205,7 @@ function Coupons() {
                     </span>
                   </td>
                   <td className="text-sm">{coupon.expire_date}</td>
-                  <td className="text-sm text-muted">
-                    {coupon.used_at || "-"}
-                  </td>
+                  <td className="text-sm text-muted">{coupon.used_at || "-"}</td>
                   <td>
                     {coupon.status === "pending" && (
                       <button
@@ -218,10 +216,7 @@ function Coupons() {
                       </button>
                     )}
                     {coupon.status === "used" && coupon.verify_note && (
-                      <span
-                        className="text-sm text-muted"
-                        title={coupon.verify_note}
-                      >
+                      <span className="text-sm text-muted" title={coupon.verify_note}>
                         备注: {coupon.verify_note.slice(0, 10)}...
                       </span>
                     )}
@@ -245,10 +240,7 @@ function Coupons() {
           <div className="modal-content" onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
               <h3 className="modal-title">核销优惠券</h3>
-              <button
-                className="modal-close"
-                onClick={() => setShowVerifyModal(false)}
-              >
+              <button className="modal-close" onClick={() => setShowVerifyModal(false)}>
                 ×
               </button>
             </div>
@@ -264,9 +256,7 @@ function Coupons() {
                 </div>
                 <div className="verify-coupon-row">
                   <span className="label">用户：</span>
-                  <span>
-                    {selectedCoupon.user_nickname || selectedCoupon.user_username}
-                  </span>
+                  <span>{selectedCoupon.user_nickname || selectedCoupon.user_username}</span>
                 </div>
                 <div className="verify-coupon-row">
                   <span className="label">有效期至：</span>
